@@ -106,7 +106,13 @@ fun isDark(themeMode: Int): Boolean = when (themeMode) {
 /** Dark colours whatever the theme, for things drawn over the dark immersive pages (album, artist, playlist). */
 @Composable
 fun AlwaysDark(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = DarkColors, typography = MaterialTheme.typography, content = content)
+    MaterialTheme(colorScheme = DarkColors, typography = MaterialTheme.typography) {
+        // Text and icons take light colours too, not only the backgrounds.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides DarkColors.onSurface,
+            content = content,
+        )
+    }
 }
 
 @Composable
