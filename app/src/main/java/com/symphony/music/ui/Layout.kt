@@ -536,7 +536,7 @@ fun HomeScreen(
                         ) {
                             repeat(pages.size) { i ->
                                 val selected = pager.currentPage == i
-                                val w by animateDpAsState(if (selected) 18.dp else 6.dp, spring(dampingRatio = 0.7f), label = "dot")
+                                val w by animateDpAsState(if (selected) 18.dp else 6.dp, androidx.compose.animation.core.spring(dampingRatio = 0.7f), label = "dot")
                                 Box(
                                     Modifier
                                         .padding(horizontal = 3.dp)
