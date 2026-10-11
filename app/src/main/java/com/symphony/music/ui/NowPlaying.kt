@@ -326,9 +326,7 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit, onMore: (Song) -> Unit,
                     onMode = openMode,
                     onMore = { onMore(song) },
                     onArtist = { onArtist(song.artist) },
-                    onQuality = { showPath = true },
                 )
-                if (showPath) AudioPathSheet(song, settings) { showPath = false }
             }
         }
     }
@@ -906,9 +904,9 @@ private fun Controls(
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(shown.toLong()), style = MaterialTheme.typography.labelMedium, color = Soft)
-            // Touch the quality label to see the sound's whole path.
+            // The quality label only; the full audio path lives on the home screen.
             Row(
-                Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.ap_title), onClick = onQuality).padding(horizontal = 8.dp, vertical = 2.dp),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Soft, modifier = Modifier.size(14.dp))
