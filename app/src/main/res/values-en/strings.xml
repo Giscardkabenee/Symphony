@@ -449,4 +449,7 @@
     <string name="upd_no_details">Improvements and fixes.</string>
     <string name="upd_install">Update</string>
     <string name="upd_later">Later</string>
+    <string name="translate">Translate lyrics</string>
+    <string name="translate_off">No translation</string>
+    <string name="translate_failed">Translation unavailable right now</string>
 </resources>

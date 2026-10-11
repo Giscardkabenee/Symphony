@@ -77,4 +77,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("dev.chrisbanes.haze:haze:1.2.2")
     implementation("sh.calvin.reorderable:reorderable:2.4.0")
+    // Lyrics translation on the phone (language recognition + translation models).
+    implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("com.google.mlkit:translate:17.0.3")
 }

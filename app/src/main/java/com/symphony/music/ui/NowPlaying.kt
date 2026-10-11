@@ -1,5 +1,7 @@
 package com.symphony.music.ui
 
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Translate
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
@@ -611,12 +613,29 @@ private fun LyricsView(
             }
         }
     }
+    val context = LocalContext.current
+    val store = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var target by remember { mutableStateOf(store.getString("lyrics_tr", "") ?: "") }
+    var menu by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val translated by produceState<List<String?>>(emptyList(), lyrics, target) {
+        value = emptyList()
+        failed = false
+        if (target.isEmpty()) return@produceState
+        busy = true
+        val result = runCatching { com.symphony.music.data.LyricsTranslator.translate(context, lyrics.lines.map { it.text }, target) }.getOrNull()
+        busy = false
+        failed = result == null || result.failed
+        value = result?.lines ?: emptyList()
+    }
     val listState = rememberLazyListState()
     val follow = lyrics.synced && highlight
     val current = if (follow) currentLine(lyrics, clock) else -1
     LaunchedEffect(current, follow) {
         if (follow && current >= 0) listState.animateScrollToItem((current).coerceAtLeast(0))
     }
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -652,9 +671,8 @@ private fun LyricsView(
                 label = "lineBlur",
             )
             val nextStart = lyrics.lines.getOrNull(i + 1)?.timeMs ?: (line.timeMs + 5000)
-            Text(
-                text = if (isActive) sungText(line, nextStart, clock) else AnnotatedString(line.text),
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         scaleX = scale
@@ -664,12 +682,73 @@ private fun LyricsView(
                     }
                     .blur(blurred)
                     .then(if (lyrics.synced) Modifier.clickable { onSeek(line.timeMs) } else Modifier),
-                fontSize = if (lyrics.synced) 30.sp else 24.sp,
-                lineHeight = if (lyrics.synced) 37.sp else 31.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-            )
+            ) {
+                Text(
+                    text = if (isActive) sungText(line, nextStart, clock) else AnnotatedString(line.text),
+                    modifier = Modifier.fillMaxWidth(),
+                    fontSize = if (lyrics.synced) 30.sp else 24.sp,
+                    lineHeight = if (lyrics.synced) 37.sp else 31.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                )
+                // The translation, smaller and softer, right under its line.
+                androidx.compose.animation.AnimatedVisibility(visible = translated.getOrNull(i) != null) {
+                    Text(
+                        text = translated.getOrNull(i).orEmpty(),
+                        modifier = Modifier.padding(top = 6.dp),
+                        fontSize = 18.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.62f),
+                    )
+                }
+            }
         }
+    }
+    // Translate: the language pill at the top right; touch it to pick a language or turn it off.
+    Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 48.dp, end = 20.dp)) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (target.isEmpty()) 0.14f else 0.28f))
+                .clickable(onClickLabel = stringResource(R.string.translate)) { menu = true }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            else Icon(Icons.Rounded.Translate, contentDescription = stringResource(R.string.translate), tint = Color.White, modifier = Modifier.size(18.dp))
+            if (target.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text(target.uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(18.dp)) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.translate_off), fontWeight = if (target.isEmpty()) FontWeight.Bold else FontWeight.Normal) },
+                onClick = { target = ""; store.edit().putString("lyrics_tr", "").apply(); menu = false },
+            )
+            com.symphony.music.data.LyricsTranslator.targets.forEach { (code, name) ->
+                DropdownMenuItem(
+                    text = { Text(name, fontWeight = if (target == code) FontWeight.Bold else FontWeight.Normal) },
+                    trailingIcon = { if (target == code) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    onClick = { target = code; store.edit().putString("lyrics_tr", code).apply(); menu = false },
+                )
+            }
+        }
+    }
+    if (failed) {
+        Text(
+            stringResource(R.string.translate_failed),
+            color = Color.White,
+            fontSize = 13.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 20.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.6f))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
     }
 }
 
