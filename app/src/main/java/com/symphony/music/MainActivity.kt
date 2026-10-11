@@ -230,7 +230,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 else slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(200))
             },
         ) {
-            composable("home") { Cascading { HomeScreen(vm, { nav.navigate("settings") }, openPlaylist, openAlbum, openArtist) } }
+            composable("home") { Cascading { HomeScreen(vm, { nav.navigate("settings") }, openPlaylist, openAlbum, openArtist, openMenu) } }
             composable("music") { Cascading { MusicScreen(vm, openAlbum, openArtist, openPlaylist, openMenu) } }
             composable("search") { Cascading { SearchScreen(vm, openAlbum, openArtist, openMenu) } }
             composable("settings") { SettingsScreen(vm) { nav.popBackStack() } }

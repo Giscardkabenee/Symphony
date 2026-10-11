@@ -41,6 +41,7 @@ class PlaybackService : MediaSessionService() {
     private var stopOnClose = false
     private var exo: ExoPlayer? = null
     private var preferUsb = false
+    private var wantBitPerfect = false
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             applyOutputDevice()
@@ -107,6 +108,7 @@ class PlaybackService : MediaSessionService() {
                 decoderReuseEvaluation: DecoderReuseEvaluation?,
             ) {
                 PlaybackInfo.sampleRate.value = format.sampleRate
+                applyBitPerfect(format.sampleRate, format.pcmEncoding)
                 PlaybackInfo.input.value = PlaybackInfo.Input(
                     mime = format.sampleMimeType,
                     sampleRate = format.sampleRate,
@@ -179,6 +181,7 @@ class PlaybackService : MediaSessionService() {
                 player.skipSilenceEnabled = it.skipSilence
                 stopOnClose = it.stopOnClose
                 preferUsb = it.usbDac
+                wantBitPerfect = it.bitPerfect
                 applyOutputDevice()
                 applyEffects(it)
                 automix?.enabled = it.automix
@@ -230,11 +233,49 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * Bit-perfect USB (Android 14+): asks Android to switch the USB DAC's mixer to the song's own
+     * sample rate and pass the samples through untouched. Undone when off or when the DAC is unplugged.
+     */
+    private fun applyBitPerfect(rate: Int = PlaybackInfo.sampleRate.value, pcm: Int = androidx.media3.common.Format.NO_VALUE) {
+        if (android.os.Build.VERSION.SDK_INT < 34) { PlaybackInfo.bitPerfect.value = false; return }
+        val manager = getSystemService(AUDIO_SERVICE) as AudioManager
+        val usb = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        val media = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        try {
+            if (!wantBitPerfect || usb == null || rate <= 0) {
+                if (usb != null) manager.clearPreferredMixerAttributes(media, usb)
+                PlaybackInfo.bitPerfect.value = false
+                return
+            }
+            val options = manager.getSupportedMixerAttributes(usb)
+                .filter { it.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT && it.format.sampleRate == rate }
+            // The encoding the player hands over: float when 32-bit output is on, else the file's own.
+            val wanted = if (PlaybackInfo.floatOutput.value) android.media.AudioFormat.ENCODING_PCM_FLOAT
+                else if (pcm != androidx.media3.common.Format.NO_VALUE) pcm else android.media.AudioFormat.ENCODING_PCM_16BIT
+            val choice = options.firstOrNull { it.format.encoding == wanted } ?: options.firstOrNull()
+            if (choice != null) {
+                PlaybackInfo.bitPerfect.value = manager.setPreferredMixerAttributes(media, usb, choice)
+            } else {
+                manager.clearPreferredMixerAttributes(media, usb)
+                PlaybackInfo.bitPerfect.value = false
+            }
+        } catch (e: Exception) {
+            PlaybackInfo.bitPerfect.value = false
+        }
+    }
+
     /** Sends sound to a connected USB DAC or USB headset when the user asked for it. */
     private fun applyOutputDevice() {
+        applyBitPerfect()
         val player = exo ?: return
         val manager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val usb = if (preferUsb) {
+        val usb = if (preferUsb || wantBitPerfect) {
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
             }

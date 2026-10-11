@@ -463,4 +463,14 @@
         <item quantity="one">%d play</item>
         <item quantity="other">%d plays</item>
     </plurals>
+    <string name="bit_perfect">Bit-perfect USB</string>
+    <string name="bit_perfect_desc">Android 14 and later, with a USB DAC: music goes to the DAC at the file\'s own rate, with no conversion at all. Volume is then set on the DAC. Start a new song after turning it on</string>
+    <string name="ap_bitperfect_on">Bit-perfect · %s, no conversion</string>
+    <string name="ap_v_bitperfect">Bit-perfect ✓</string>
+    <string name="ap_v_bitperfect_desc">Android hands the music to the USB DAC untouched, at the file\'s own rate, bypassing its mixer.</string>
+    <string name="ap_copy">Copy audio report</string>
+    <string name="ap_copied">Audio report copied</string>
+    <string name="recents">Recents</string>
+    <string name="card_resampled">Resampled by Android</string>
+    <string name="card_converted">Output converted</string>
 </resources>

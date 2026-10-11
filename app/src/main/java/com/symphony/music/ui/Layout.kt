@@ -281,6 +281,7 @@ fun HomeScreen(
     onStack: (String) -> Unit,
     onAlbum: (Long) -> Unit,
     onArtist: (String) -> Unit,
+    onMore: (Song) -> Unit = {},
 ) {
     val songs by vm.songs.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
@@ -383,6 +384,20 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+        // Live audio path, one tap from home (what plays, and how it reaches you).
+        if (state.current != null) item { AudioPathCard(state.current!!, settings) }
+        // Recents: four songs per column, swiped column by column.
+        if (recent.isNotEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.recents), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).cascade())
+                    IconButton(onClick = { onStack(RECENT_KEY) }) {
+                        Icon(Icons.Rounded.GridView, contentDescription = stringResource(R.string.recently_played))
+                    }
+                }
+            }
+            item { RecentsGrid(recent.take(20), state.current?.id, onMore) { list, i -> vm.play(list, i) } }
         }
         if (topSongs.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.fav_songs)) }
@@ -1122,4 +1137,104 @@ fun SearchScreen(
             item { EmptyState(stringResource(R.string.no_results, q)) }
         }
     }
+}
+
+/** Recents, YouTube-Music style: columns of four rows, the next column peeking in from the right. */
+@Composable
+private fun RecentsGrid(list: List<Song>, current: Long?, onMore: (Song) -> Unit, onPlay: (List<Song>, Int) -> Unit) {
+    val columns = list.chunked(4)
+    val pager = androidx.compose.foundation.pager.rememberPagerState { columns.size }
+    androidx.compose.foundation.pager.HorizontalPager(
+        state = pager,
+        contentPadding = PaddingValues(start = 20.dp, end = 44.dp),
+        pageSpacing = 14.dp,
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.cascade(),
+    ) { page ->
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            columns[page].forEachIndexed { row, song ->
+                val index = page * 4 + row
+                val active = song.id == current
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPlay(list, index) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(song.albumId, song.album, Modifier.size(54.dp), RoundedCornerShape(10.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            song.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (active) Color(0xFFFF5A5F) else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { onMore(song) }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Home's "Audio path" card: the live verdict and the format change, file → what reaches the ears. */
+@Composable
+private fun AudioPathCard(song: Song, settings: com.symphony.music.data.AppSettings) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val input by com.symphony.music.playback.PlaybackInfo.input.collectAsStateWithLifecycle()
+    val output by com.symphony.music.playback.PlaybackInfo.output.collectAsStateWithLifecycle()
+    val bitPerfect by com.symphony.music.playback.PlaybackInfo.bitPerfect.collectAsStateWithLifecycle()
+    val file by androidx.compose.runtime.produceState<FileFacts?>(null, song.id) { value = readFile(context, song) }
+    val mixer = remember {
+        (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
+            .getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
+    }
+    val ext = song.path.substringAfterLast('.', "").uppercase()
+    val rate = input?.sampleRate?.takeIf { it > 0 } ?: file?.rate ?: 0
+    val bits = file?.bits?.takeIf { it > 0 }
+    val source = listOfNotNull(ext.ifBlank { null }, bits?.let { stringResource(R.string.ap_bits, it) }, rate.takeIf { it > 0 }?.let { khz(it) }).joinToString(" · ")
+    val o = output
+    val finalRate = if (bitPerfect) rate else if (mixer > 0) mixer else o?.sampleRate ?: 0
+    val target = if (o == null) null else encodingName(o.encoding) + (if (finalRate > 0) " · " + khz(finalRate) else "")
+    val outBits = when (o?.encoding) { android.media.AudioFormat.ENCODING_PCM_16BIT -> 16; android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24; else -> 32 }
+    val good = Color(0xFF4ADE80)
+    val warn = Color(0xFFFBBF24)
+    val (verdict, tint) = when {
+        o == null -> stringResource(R.string.ap_waiting) to MaterialTheme.colorScheme.onSurfaceVariant
+        bitPerfect -> stringResource(R.string.ap_v_bitperfect) to good
+        mixer > 0 && rate > 0 && rate != mixer -> stringResource(R.string.card_resampled) to warn
+        bits != null && bits > outBits -> stringResource(R.string.card_converted) to warn
+        else -> stringResource(R.string.ap_v_faithful) to good
+    }
+    Row(
+        Modifier
+            .cascade()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable { open = true }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayingBars(LocalIsPlaying.current, tint, Modifier.size(width = 26.dp, height = 22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.ap_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Text(verdict, color = tint, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            if (source.isNotEmpty()) Text(
+                source + (target?.let { "  →  $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (open) AudioPathSheet(song, settings) { open = false }
 }

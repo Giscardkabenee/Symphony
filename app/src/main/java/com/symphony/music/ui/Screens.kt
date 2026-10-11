@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.MoreVert
@@ -1043,6 +1044,8 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 SettingSwitch(Icons.Rounded.Usb, stringResource(R.string.usb_dac), stringResource(R.string.usb_dac_desc), settings.usbDac) { vm.setFlag(Flags.USB_DAC, it) }
+                HorizontalDivider(Modifier.padding(start = 56.dp))
+                SettingSwitch(Icons.Rounded.HighQuality, stringResource(R.string.bit_perfect), stringResource(R.string.bit_perfect_desc), settings.bitPerfect) { vm.setFlag(Flags.BIT_PERFECT, it) }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 SettingSwitch(Icons.Rounded.GraphicEq, stringResource(R.string.skip_silence), stringResource(R.string.skip_silence_desc), settings.skipSilence) { vm.setSkipSilence(it) }
                 HorizontalDivider(Modifier.padding(start = 56.dp))

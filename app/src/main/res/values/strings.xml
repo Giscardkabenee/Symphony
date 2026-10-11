@@ -464,4 +464,14 @@
         <item quantity="one">%d écoute</item>
         <item quantity="other">%d écoutes</item>
     </plurals>
+    <string name="bit_perfect">Bit-perfect USB</string>
+    <string name="bit_perfect_desc">Android 14 et plus, avec un DAC USB : la musique part au DAC à la fréquence du fichier, sans aucune conversion. Le volume se règle alors sur le DAC. Change de titre après l\'avoir activé</string>
+    <string name="ap_bitperfect_on">Bit-perfect · %s, sans conversion</string>
+    <string name="ap_v_bitperfect">Bit-perfect ✓</string>
+    <string name="ap_v_bitperfect_desc">Android transmet la musique au DAC USB telle quelle, à la fréquence du fichier, sans passer par son mixeur.</string>
+    <string name="ap_copy">Copier le rapport audio</string>
+    <string name="ap_copied">Rapport audio copié</string>
+    <string name="recents">Récents</string>
+    <string name="card_resampled">Rééchantillonné par Android</string>
+    <string name="card_converted">Sortie convertie</string>
 </resources>

@@ -74,9 +74,9 @@ private val Warn = Color(0xFFFBBF24)
 private val Note = Color(0xFF60A5FA)
 
 /** What the file itself says: bit depth, sample rate and bitrate, read from its tags. */
-private data class FileFacts(val bits: Int, val rate: Int, val bitrate: Int, val mime: String?)
+internal data class FileFacts(val bits: Int, val rate: Int, val bitrate: Int, val mime: String?)
 
-private suspend fun readFile(context: Context, song: Song): FileFacts = withContext(Dispatchers.IO) {
+internal suspend fun readFile(context: Context, song: Song): FileFacts = withContext(Dispatchers.IO) {
     val r = MediaMetadataRetriever()
     try {
         r.setDataSource(context, song.uri)
@@ -111,7 +111,7 @@ private fun currentDevice(context: Context, preferUsb: Boolean): Pair<Device, St
     return Device.Speaker to ""
 }
 
-private fun khz(hz: Int): String =
+internal fun khz(hz: Int): String =
     if (hz % 1000 == 0) "${hz / 1000} kHz" else String.format(Locale.getDefault(), "%.1f kHz", hz / 1000f)
 
 private fun kbps(bps: Int): String = String.format(Locale.getDefault(), "%,d kb/s", bps / 1000)
@@ -124,7 +124,7 @@ private fun channels(n: Int) = when (n) {
 }
 
 @Composable
-private fun encodingName(encoding: Int) = when (encoding) {
+internal fun encodingName(encoding: Int) = when (encoding) {
     AudioFormat.ENCODING_PCM_FLOAT -> stringResource(R.string.ap_pcm_float)
     AudioFormat.ENCODING_PCM_16BIT -> stringResource(R.string.ap_pcm_bits, 16)
     AudioFormat.ENCODING_PCM_24BIT_PACKED -> stringResource(R.string.ap_pcm_bits, 24)
@@ -144,6 +144,7 @@ fun AudioPathSheet(song: Song, settings: AppSettings, onDismiss: () -> Unit) {
     val input by PlaybackInfo.input.collectAsStateWithLifecycle()
     val output by PlaybackInfo.output.collectAsStateWithLifecycle()
     val decoder by PlaybackInfo.decoder.collectAsStateWithLifecycle()
+    val bitPerfect by PlaybackInfo.bitPerfect.collectAsStateWithLifecycle()
     val file by produceState<FileFacts?>(null, song.id) { value = readFile(context, song) }
     val mixer = remember {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -220,7 +221,9 @@ fun AudioPathSheet(song: Song, settings: AppSettings, onDismiss: () -> Unit) {
             }
             // 5. Android's mixer
             Step(Icons.Rounded.PhoneAndroid, stringResource(R.string.ap_step_android)) {
-                if (device == Device.Usb) {
+                if (device == Device.Usb && bitPerfect) {
+                    Fact(stringResource(R.string.ap_mixer), stringResource(R.string.ap_bitperfect_on, khz(sourceRate)), Good)
+                } else if (device == Device.Usb) {
                     Fact(stringResource(R.string.ap_mixer), stringResource(R.string.ap_usb_direct))
                 } else {
                     if (mixer > 0) Fact(stringResource(R.string.ap_mixer), khz(mixer))
@@ -252,6 +255,7 @@ fun AudioPathSheet(song: Song, settings: AppSettings, onDismiss: () -> Unit) {
             // Verdict
             val (color, icon, title, detail) = when {
                 bluetooth -> Verdict(Note, Icons.Rounded.Bluetooth, stringResource(R.string.ap_v_bt), stringResource(R.string.ap_v_bt_desc))
+                bitPerfect && device == Device.Usb && dsp.isEmpty() -> Verdict(Good, Icons.Rounded.CheckCircle, stringResource(R.string.ap_v_bitperfect), stringResource(R.string.ap_v_bitperfect_desc))
                 dsp.isNotEmpty() -> Verdict(Warn, Icons.Rounded.Tune, stringResource(R.string.ap_v_dsp), stringResource(R.string.ap_v_dsp_desc))
                 resampled -> Verdict(Warn, Icons.Rounded.Info, stringResource(R.string.ap_v_resampled, khz(sourceRate), khz(mixer)), stringResource(R.string.ap_v_resampled_desc))
                 lossless -> Verdict(Good, Icons.Rounded.CheckCircle, stringResource(R.string.ap_v_faithful), stringResource(R.string.ap_v_faithful_desc))
@@ -275,6 +279,39 @@ fun AudioPathSheet(song: Song, settings: AppSettings, onDismiss: () -> Unit) {
                     Text(detail, fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f), lineHeight = 18.sp)
                 }
             }
+            // A plain-text summary of everything above, to compare or share.
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            val copied = stringResource(R.string.ap_copied)
+            val outLabel = output?.let { encodingName(it.encoding) + " · " + khz(it.sampleRate) } ?: "—"
+            val deviceLabel = when (device) {
+                Device.Bluetooth -> stringResource(R.string.ap_dev_bt)
+                Device.Usb -> stringResource(R.string.ap_dev_usb)
+                Device.Wired -> stringResource(R.string.ap_dev_wired)
+                Device.Speaker -> stringResource(R.string.ap_dev_speaker)
+            } + if (deviceName.isNotBlank()) " · $deviceName" else ""
+            val noEffects = stringResource(R.string.ap_dsp_none)
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.material3.FilledTonalButton(
+                onClick = {
+                    val bits = file?.bits?.takeIf { it > 0 }?.let { "$it-bit · " } ?: ""
+                    val rateTxt = (file?.bitrate?.takeIf { it > 0 } ?: input?.bitrate?.takeIf { it > 0 })?.let { " · " + kbps(it) } ?: ""
+                    val report = buildString {
+                        appendLine("Symphony — audio report")
+                        appendLine("Song: ${song.title} — ${song.artist}")
+                        appendLine("File: $ext · $bits${if (sourceRate > 0) khz(sourceRate) else "?"}$rateTxt")
+                        appendLine("Decoder: ${decoder ?: "—"}")
+                        appendLine("Effects: ${if (dsp.isEmpty()) noEffects else dsp.joinToString(", ")}")
+                        appendLine("Symphony output: $outLabel")
+                        appendLine("Android mixer: ${if (bitPerfect) "bit-perfect" else if (mixer > 0) khz(mixer) else "?"}")
+                        appendLine("Device: $deviceLabel")
+                        append("Verdict: $title")
+                    }
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(report))
+                    android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = 0.1f), contentColor = Color.White),
+            ) { Text(stringResource(R.string.ap_copy), fontWeight = FontWeight.Bold) }
         }
     }
 }

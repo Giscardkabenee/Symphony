@@ -33,6 +33,7 @@ object Flags {
     const val DJ_VOICE = "dj_voice"
     const val ARTIST_INFO = "artist_info"
     const val COVER_BLEED = "cover_bleed"
+    const val BIT_PERFECT = "bit_perfect"
 }
 
 /** Number of bands the equalizer screen offers. */
@@ -80,6 +81,8 @@ data class AppSettings(
     val artistInfo: Boolean = true,
     /** Full-screen player: cover edge to edge (cropped) rather than whole and centred. */
     val coverBleed: Boolean = true,
+    /** USB DAC: ask Android (14+) to pass the song through untouched. */
+    val bitPerfect: Boolean = false,
 )
 
 class Prefs(context: Context) {
@@ -121,6 +124,7 @@ class Prefs(context: Context) {
             djVoice = p[booleanPreferencesKey(Flags.DJ_VOICE)] ?: true,
             artistInfo = p[booleanPreferencesKey(Flags.ARTIST_INFO)] ?: true,
             coverBleed = p[booleanPreferencesKey(Flags.COVER_BLEED)] ?: true,
+            bitPerfect = p[booleanPreferencesKey(Flags.BIT_PERFECT)] ?: false,
         )
     }
 

@@ -22,6 +22,9 @@ object PlaybackInfo {
     /** How the player hands the sound to Android. */
     val output = MutableStateFlow<Output?>(null)
 
+    /** Android passes the song to the USB DAC untouched (bit-perfect mixer, Android 14+). */
+    val bitPerfect = MutableStateFlow(false)
+
     data class Input(val mime: String?, val sampleRate: Int, val channels: Int, val bitrate: Int, val pcmEncoding: Int)
     data class Output(val encoding: Int, val sampleRate: Int, val channels: Int, val offload: Boolean)
 }
