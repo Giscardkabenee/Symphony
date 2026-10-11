@@ -353,7 +353,8 @@ fun HomeScreen(
                     ) { Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White) }
                 }))
                 listOf(
-                    Triple(R.string.recently_played, RECENT_KEY, recent),
+                    // "Recently played" now lives in the Recents grid below; the tile opens today's mix instead.
+                    Triple(R.string.daily_mix, MIX_DAY, mixes.firstOrNull { it.first == MIX_DAY }?.second ?: emptyList()),
                     Triple(R.string.recently_added, ADDED_KEY, added),
                     Triple(R.string.most_played, MOST_KEY, most),
                 ).forEach { (label, key, list) ->
