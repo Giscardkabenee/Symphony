@@ -352,6 +352,14 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
 
     BackHandler(enabled = playerOpen) { playerOpen = false }
 
+    // A newer build: offered as soon as the app opens, with what changed.
+    LaunchedEffect(Unit) { vm.lookForUpdate() }
+    val offer by vm.offer.collectAsStateWithLifecycle()
+    val updateState by vm.update.collectAsStateWithLifecycle()
+    offer?.let { o ->
+        com.symphony.music.ui.UpdateSheet(o, updateState, onInstall = { vm.installOffer() }, onLater = { vm.postponeUpdate() })
+    }
+
     menuSong?.let { song ->
         SongMenu(
             song = song,

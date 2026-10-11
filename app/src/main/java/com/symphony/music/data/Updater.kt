@@ -26,7 +26,10 @@ data class UpdateUi(val status: Int = IDLE, val progress: Int = 0) {
 object Updater {
     private const val RELEASE_API = "https://api.github.com/repos/Giscardkabenee/Symphony/releases/tags/latest"
 
-    data class Release(val build: Long, val url: String)
+    data class Release(val build: Long, val url: String, val size: Long = 0)
+
+    /** A newer build, with what changed since the one installed. */
+    data class Offer(val release: Release, val changes: List<String>)
 
     fun installedBuild(context: Context): Long =
         PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
@@ -45,13 +48,43 @@ object Updater {
             val build = Regex("(\\d+)\\s*$").find(json.optString("name"))?.groupValues?.get(1)?.toLongOrNull()
             val assets = json.optJSONArray("assets")
             var url: String? = null
+            var size = 0L
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
-                    if (asset.optString("name").endsWith(".apk")) url = asset.optString("browser_download_url")
+                    if (asset.optString("name").endsWith(".apk")) {
+                        url = asset.optString("browser_download_url")
+                        size = asset.optLong("size")
+                    }
                 }
             }
-            if (build != null && !url.isNullOrEmpty()) Release(build, url) else null
+            if (build != null && !url.isNullOrEmpty()) Release(build, url, size) else null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** The project's changes made after [sinceMillis], newest first, as one line each. */
+    suspend fun changes(sinceMillis: Long): List<String> = withContext(Dispatchers.IO) {
+        val connection = URL("https://api.github.com/repos/Giscardkabenee/Symphony/commits?per_page=40").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            val list = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+            val out = mutableListOf<String>()
+            for (i in 0 until list.length()) {
+                val commit = list.getJSONObject(i).optJSONObject("commit") ?: continue
+                val date = commit.optJSONObject("committer")?.optString("date") ?: continue
+                val at = runCatching { java.time.Instant.parse(date).toEpochMilli() }.getOrNull() ?: continue
+                // A few minutes of margin: the build starts just after the change is sent.
+                if (at <= sinceMillis - 10 * 60_000L) continue
+                val line = commit.optString("message").lineSequence().firstOrNull()?.trim().orEmpty()
+                if (line.isNotEmpty() && !line.startsWith("Merge")) out += line
+            }
+            out
+        } catch (e: Exception) {
+            emptyList()
         } finally {
             connection.disconnect()
         }

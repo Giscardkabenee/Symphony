@@ -420,6 +420,58 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun addToPlaylist(name: String, id: Long) { viewModelScope.launch { prefs.addToPlaylist(name, id) } }
     fun removeFromPlaylist(name: String, id: Long) { viewModelScope.launch { prefs.removeFromPlaylist(name, id) } }
 
+    /** A newer build found when the app opened, shown as a sheet until installed or put off. */
+    private val _offer = MutableStateFlow<Updater.Offer?>(null)
+    val offer: StateFlow<Updater.Offer?> = _offer.asStateFlow()
+    private var looked = false
+
+    /** Once per launch: is there a newer build? "Later" hides that build for a day. */
+    fun lookForUpdate() {
+        if (looked) return
+        looked = true
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val store = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+            try {
+                val release = Updater.latest() ?: return@launch
+                if (release.build <= Updater.installedBuild(app)) return@launch
+                val skipped = store.getLong("update_skip_build", -1)
+                val skippedAt = store.getLong("update_skip_at", 0)
+                if (skipped == release.build && System.currentTimeMillis() - skippedAt < 24 * 3_600_000L) return@launch
+                _offer.value = Updater.Offer(release, Updater.changes(com.symphony.music.BuildConfig.BUILD_TIME))
+            } catch (e: Exception) {
+                // Offline: nothing to offer this time.
+            }
+        }
+    }
+
+    fun postponeUpdate() {
+        val app = getApplication<Application>()
+        _offer.value?.let {
+            app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE).edit()
+                .putLong("update_skip_build", it.release.build)
+                .putLong("update_skip_at", System.currentTimeMillis())
+                .apply()
+        }
+        _offer.value = null
+    }
+
+    /** Downloads the offered build and opens the installer, progress shown in the sheet. */
+    fun installOffer() {
+        val release = _offer.value?.release ?: return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            try {
+                _update.value = UpdateUi(UpdateUi.DOWNLOADING, 0)
+                val file = Updater.download(app, release.url) { percent -> _update.value = UpdateUi(UpdateUi.DOWNLOADING, percent) }
+                _update.value = UpdateUi(UpdateUi.IDLE)
+                Updater.install(app, file)
+            } catch (e: Exception) {
+                _update.value = UpdateUi(UpdateUi.ERROR)
+            }
+        }
+    }
+
     /** Looks for a newer APK online; if there is one, downloads it and opens the installer. */
     fun checkUpdate() {
         viewModelScope.launch {
@@ -435,12 +487,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     _update.value = UpdateUi(UpdateUi.UP_TO_DATE)
                     return@launch
                 }
-                _update.value = UpdateUi(UpdateUi.DOWNLOADING, 0)
-                val file = Updater.download(app, release.url) { percent ->
-                    _update.value = UpdateUi(UpdateUi.DOWNLOADING, percent)
-                }
+                // Show what is new first; the sheet's button downloads and installs.
+                _offer.value = Updater.Offer(release, Updater.changes(com.symphony.music.BuildConfig.BUILD_TIME))
                 _update.value = UpdateUi(UpdateUi.IDLE)
-                Updater.install(app, file)
             } catch (e: Exception) {
                 _update.value = UpdateUi(UpdateUi.ERROR)
             }

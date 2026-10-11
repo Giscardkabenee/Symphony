@@ -15,6 +15,8 @@ android {
         // The GitHub build passes its run number, so every published APK is newer than the last.
         versionCode = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 2
         versionName = "0.3.0"
+        // When this APK was built: changes made after it are what an update brings.
+        buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
     }
     signingConfigs {
         // Fixed key so each new APK installs over the previous one.
@@ -47,6 +49,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         disable += "UnsafeOptInUsageError"

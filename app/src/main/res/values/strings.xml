@@ -444,4 +444,10 @@
     <string name="ap_v_lossy_desc">Pas de traitement ni de rééchantillonnage. Le fichier est compressé (MP3/AAC) : c\'est la limite de la source, pas de Symphony.</string>
     <string name="cover_bleed">Pochette bord à bord</string>
     <string name="cover_bleed_desc">Remplit le haut de l\'écran et se floute en descendant, quitte à couper un peu les côtés. Désactivé : pochette entière et centrée</string>
+    <string name="upd_title">Nouvelle version</string>
+    <string name="upd_build">Build %d</string>
+    <string name="upd_whats_new">Nouveautés</string>
+    <string name="upd_no_details">Améliorations et corrections.</string>
+    <string name="upd_install">Mettre à jour</string>
+    <string name="upd_later">Plus tard</string>
 </resources>
