@@ -248,20 +248,25 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
 
         // Settings is a full page of its own: no player bar, no tabs.
         if (route != "settings") CompositionLocalProvider(LocalHaze provides hazeState) {
-        FloatingBar(
-            state = state,
-            glass = settings.liquidGlass,
-            route = route,
-            onTab = { nav.openTab(it) },
-            onSearch = { nav.openTab("search") },
-            onOpenPlayer = { playerOpen = true },
-            onToggle = { vm.toggle() },
-            onNext = { vm.next() },
-            onPrevious = { vm.previous() },
-            modifier = Modifier.align(Alignment.BottomCenter),
-            hideLabels = settings.hideLabels,
-            classic = settings.classicBar,
-        )
+        // Album, artist and playlist pages are dark (blurred cover) even in light mode: the bar follows them.
+        val darkPage = route?.let { it.startsWith("album/") || it.startsWith("artist/") || it.startsWith("playlist/") } == true
+        val bar: @Composable () -> Unit = {
+            FloatingBar(
+                state = state,
+                glass = settings.liquidGlass,
+                route = route,
+                onTab = { nav.openTab(it) },
+                onSearch = { nav.openTab("search") },
+                onOpenPlayer = { playerOpen = true },
+                onToggle = { vm.toggle() },
+                onNext = { vm.next() },
+                onPrevious = { vm.previous() },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                hideLabels = settings.hideLabels,
+                classic = settings.classicBar,
+            )
+        }
+        if (darkPage) com.symphony.music.ui.AlwaysDark { bar() } else bar()
         }
 
         // The full player grows out of the mini-player: the sheet widens from the capsule to the whole

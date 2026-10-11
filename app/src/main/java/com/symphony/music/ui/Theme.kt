@@ -103,6 +103,12 @@ fun isDark(themeMode: Int): Boolean = when (themeMode) {
     else -> isSystemInDarkTheme()
 }
 
+/** Dark colours whatever the theme, for things drawn over the dark immersive pages (album, artist, playlist). */
+@Composable
+fun AlwaysDark(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = DarkColors, typography = MaterialTheme.typography, content = content)
+}
+
 @Composable
 fun SymphonyTheme(themeMode: Int, content: @Composable () -> Unit) {
     MaterialTheme(
