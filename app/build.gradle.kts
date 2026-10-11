@@ -17,6 +17,8 @@ android {
         versionName = "0.3.0"
         // When this APK was built: changes made after it are what an update brings.
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
+        // Only the processor type of modern phones (the Pixel included): keeps the APK small.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
         // Fixed key so each new APK installs over the previous one.
@@ -78,6 +80,6 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.2.2")
     implementation("sh.calvin.reorderable:reorderable:2.4.0")
     // Lyrics translation on the phone (language recognition + translation models).
-    implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("com.google.android.gms:play-services-mlkit-language-id:17.0.0")
     implementation("com.google.mlkit:translate:17.0.3")
 }
