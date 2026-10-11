@@ -1,5 +1,6 @@
 package com.symphony.music.ui
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.ContentScale
 import android.os.Build
