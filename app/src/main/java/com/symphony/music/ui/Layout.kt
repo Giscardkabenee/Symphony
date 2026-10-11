@@ -190,6 +190,15 @@ private fun AnimatedHeader(titles: List<String>, lines: List<String>, action: @C
         }
     }
     val ink = MaterialTheme.colorScheme.onSurface
+    // The shimmer's colours follow the time of day: fresh greens in the morning, warm sun at midday,
+    // sunset in the evening, deep blues at night.
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val glow = when (hour) {
+        in 5..10 -> Color(0xFF22C55E) to Color(0xFF14B8A6)   // morning: green, teal
+        in 11..15 -> Color(0xFFF59E0B) to Color(0xFFEAB308)  // midday: amber, sun yellow
+        in 16..19 -> Color(0xFFF97316) to Color(0xFFEC4899)  // evening: orange, pink
+        else -> Color(0xFF6366F1) to Color(0xFF0EA5E9)       // night: indigo, sky blue
+    }
     val shine = androidx.compose.animation.core.rememberInfiniteTransition(label = "shine")
     val sweep by shine.animateFloat(
         initialValue = -600f,
@@ -198,7 +207,7 @@ private fun AnimatedHeader(titles: List<String>, lines: List<String>, action: @C
         label = "sweep",
     )
     val brush = Brush.linearGradient(
-        colors = listOf(ink, ink, Color(0xFF8B5CF6), Color(0xFFE2502F), ink, ink),
+        colors = listOf(ink, ink, glow.first, glow.second, ink, ink),
         start = androidx.compose.ui.geometry.Offset(sweep, 0f),
         end = androidx.compose.ui.geometry.Offset(sweep + 700f, 120f),
     )
