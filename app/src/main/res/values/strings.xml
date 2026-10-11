@@ -453,4 +453,9 @@
     <string name="translate">Traduire les paroles</string>
     <string name="translate_off">Pas de traduction</string>
     <string name="translate_failed">Traduction indisponible pour le moment</string>
+    <string name="mix_eyebrow_dj">MIXÉ COMME UN DJ</string>
+    <string name="mix_eyebrow_day">POUR TOI · AUJOURD\'HUI</string>
+    <string name="mix_eyebrow_week">POUR TOI · CETTE SEMAINE</string>
+    <string name="mix_eyebrow_month">POUR TOI · CE MOIS-CI</string>
+    <string name="and_others">%s et d\'autres</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.symphony.music.ui
 
+import androidx.compose.animation.core.animateDpAsState
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -424,87 +425,125 @@ fun HomeScreen(
         if (mixes.any { it.second.isNotEmpty() }) {
             item { SectionHeader(stringResource(R.string.your_mixes)) }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // The DJ set first: mixed like a DJ, with the DJ's voice.
-                    if (djSet.isNotEmpty()) item {
-                        Row(
-                            modifier = Modifier
-                                .cascade()
-                                .width(300.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF050505), Color(0xFF1F1147), Color(0xFF7C3AED))))
-                                .clickable { onStack(MIX_DJ) }
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
-                                PlayingBars(true, Color(0xFFF97316), Modifier.size(width = 46.dp, height = 40.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.dj_title), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 1)
-                                Text(stringResource(R.string.dj_desc), color = Color.White.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-                                Text(pluralStringResource(R.plurals.songs_count, djSet.size, djSet.size), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                            }
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { vm.playDj(djSet) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black)
-                            }
-                        }
-                    }
-                    items(mixes.size) { i ->
-                        val (key, mix) = mixes[i]
+                // One mix at a time, full width, swiped page by page; dots show where you are.
+                val pages = buildList {
+                    if (djSet.isNotEmpty()) add(MIX_DJ to djSet)
+                    addAll(mixes.filter { it.second.isNotEmpty() })
+                }
+                val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+                Column(Modifier.cascade()) {
+                    androidx.compose.foundation.pager.HorizontalPager(
+                        state = pager,
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        pageSpacing = 12.dp,
+                    ) { page ->
+                        val (key, mix) = pages[page]
                         val colors = when (key) {
+                            MIX_DJ -> listOf(Color(0xFF050505), Color(0xFF1F1147), Color(0xFF7C3AED))
                             MIX_WEEK -> listOf(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF0EA5E9))
                             MIX_MONTH -> listOf(Color(0xFF431407), Color(0xFFC2410C), Color(0xFFF59E0B))
                             else -> listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFFDB2777))
                         }
-                        val label = stringResource(
+                        val title = stringResource(
                             when (key) {
+                                MIX_DJ -> R.string.dj_title
                                 MIX_WEEK -> R.string.weekly_mix
                                 MIX_MONTH -> R.string.monthly_mix
                                 else -> R.string.daily_mix
                             }
                         )
-                        Row(
-                            modifier = Modifier
-                                .cascade()
-                                .width(300.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                        val eyebrow = stringResource(
+                            when (key) {
+                                MIX_DJ -> R.string.mix_eyebrow_dj
+                                MIX_WEEK -> R.string.mix_eyebrow_week
+                                MIX_MONTH -> R.string.mix_eyebrow_month
+                                else -> R.string.mix_eyebrow_day
+                            }
+                        )
+                        val minutes = mix.sumOf { it.duration } / 60_000
+                        val length = if (minutes >= 60) "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}" else "$minutes min"
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(190.dp)
+                                .clip(RoundedCornerShape(26.dp))
                                 .background(Brush.linearGradient(colors))
                                 .clickable { onStack(key) }
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(16.dp),
                         ) {
-                            // Four covers as a collage.
-                            Column(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp))) {
-                                val covers = mix.distinctBy { it.albumId }.take(4)
-                                for (r in 0..1) Row(Modifier.weight(1f)) {
-                                    for (c in 0..1) {
-                                        val song = covers.getOrNull(r * 2 + c) ?: covers.firstOrNull()
-                                        if (song != null) Artwork(song.albumId, song.album, Modifier.weight(1f).fillMaxHeight(), RectangleShape)
+                            Row(Modifier.fillMaxSize()) {
+                                if (key == MIX_DJ) {
+                                    Box(Modifier.size(158.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                                        PlayingBars(true, Color(0xFFF97316), Modifier.size(width = 80.dp, height = 70.dp))
+                                    }
+                                } else {
+                                    // Four covers as a collage.
+                                    Column(Modifier.size(158.dp).clip(RoundedCornerShape(18.dp))) {
+                                        val covers = mix.distinctBy { it.albumId }.take(4)
+                                        for (r in 0..1) Row(Modifier.weight(1f)) {
+                                            for (c in 0..1) {
+                                                val song = covers.getOrNull(r * 2 + c) ?: covers.firstOrNull()
+                                                if (song != null) Artwork(song.albumId, song.album, Modifier.weight(1f).fillMaxHeight(), RectangleShape)
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 1)
-                                Text(
-                                    text = mix.map { it.artist }.distinct().take(3).joinToString(", "),
-                                    color = Color.White.copy(alpha = 0.75f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 13.sp,
-                                )
-                                Text(pluralStringResource(R.plurals.songs_count, mix.size, mix.size), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                Spacer(Modifier.width(16.dp))
+                                Column(Modifier.weight(1f).fillMaxHeight()) {
+                                    Text(eyebrow, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(6.dp))
+                                    val artists = mix.map { it.artist }.distinct()
+                                    Text(
+                                        text = if (key == MIX_DJ) stringResource(R.string.dj_desc)
+                                        else if (artists.size > 3) stringResource(R.string.and_others, artists.take(3).joinToString(", "))
+                                        else artists.joinToString(", "),
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        pluralStringResource(R.plurals.songs_count, mix.size, mix.size) + " · " + length,
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(end = 56.dp),
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                             Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable { vm.play(mix, 0) },
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .clickable { if (key == MIX_DJ) vm.playDj(mix) else vm.play(mix, 0) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black)
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    }
+                    if (pages.size > 1) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            repeat(pages.size) { i ->
+                                val selected = pager.currentPage == i
+                                val w by animateDpAsState(if (selected) 18.dp else 6.dp, spring(dampingRatio = 0.7f), label = "dot")
+                                Box(
+                                    Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .size(width = w, height = 6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
+                                )
                             }
                         }
                     }

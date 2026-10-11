@@ -452,4 +452,9 @@
     <string name="translate">Translate lyrics</string>
     <string name="translate_off">No translation</string>
     <string name="translate_failed">Translation unavailable right now</string>
+    <string name="mix_eyebrow_dj">MIXED LIKE A DJ</string>
+    <string name="mix_eyebrow_day">FOR YOU · TODAY</string>
+    <string name="mix_eyebrow_week">FOR YOU · THIS WEEK</string>
+    <string name="mix_eyebrow_month">FOR YOU · THIS MONTH</string>
+    <string name="and_others">%s and more</string>
 </resources>
