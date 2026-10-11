@@ -305,8 +305,6 @@ fun HomeScreen(
     val topArtist = if (settings.playCounts.isEmpty()) null else topArtists.firstOrNull()?.name
     val day = remember { java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR) }
     // 25 songs drawn from favourites, most played and the rest, in an order that changes every day.
-    val grooves by com.symphony.music.playback.SongAnalysis.version.collectAsStateWithLifecycle()
-    val djSet = remember(songs, settings.favorites, settings.playCounts, day, grooves) { buildDjSet(songs, favorites, most) }
     val mixes = remember(songs, settings.favorites, settings.playCounts, day) {
         MIX_KEYS.map { key -> key to buildMix(key, songs, favorites, most, settings.playCounts) }
     }
@@ -427,7 +425,6 @@ fun HomeScreen(
             item {
                 // One mix at a time, full width, swiped page by page; dots show where you are.
                 val pages = buildList {
-                    if (djSet.isNotEmpty()) add(MIX_DJ to djSet)
                     addAll(mixes.filter { it.second.isNotEmpty() })
                 }
                 val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }

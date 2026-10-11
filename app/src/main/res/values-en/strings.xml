@@ -457,4 +457,10 @@
     <string name="mix_eyebrow_week">FOR YOU · THIS WEEK</string>
     <string name="mix_eyebrow_month">FOR YOU · THIS MONTH</string>
     <string name="and_others">%s and more</string>
+    <string name="popular">Popular</string>
+    <string name="artist_fans_short">%s fans</string>
+    <plurals name="plays_count">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
 </resources>

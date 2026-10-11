@@ -21,7 +21,7 @@ object ArtistImages {
 
     suspend fun find(context: Context, name: String): String? = withContext(Dispatchers.IO) {
         if (name.isBlank() || name == "—") return@withContext null
-        val file = File(context.filesDir, "artist_images_v4.json")
+        val file = File(context.filesDir, "artist_images_v5.json")
         load(file)
         val cached = known[name]
         if (cached != null) return@withContext cached.ifEmpty { null }
@@ -41,7 +41,7 @@ object ArtistImages {
     suspend fun fallback(context: Context, name: String): String? = withContext(Dispatchers.IO) {
         val found = try { fetch(name) } catch (e: Exception) { return@withContext null }
         known[name] = found ?: ""
-        save(File(context.filesDir, "artist_images_v4.json"))
+        save(File(context.filesDir, "artist_images_v5.json"))
         found
     }
 
@@ -86,7 +86,7 @@ object ArtistImages {
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val data = json.optJSONArray("data") ?: return null
             if (data.length() == 0) return null
-            val picture = data.getJSONObject(0).optString("picture_big")
+            val picture = data.getJSONObject(0).optString("picture_xl").ifBlank { data.getJSONObject(0).optString("picture_big") }
             // Deezer's generic silhouette has an empty image id in its address.
             return picture.takeIf { it.isNotBlank() && !it.contains("/artist//") }
         } finally {

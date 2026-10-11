@@ -148,7 +148,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             _loaded.value = true
             sync()
             // Tempo and energy for the DJ mix, quietly in the background.
-            com.symphony.music.playback.SongAnalysis.analyse(getApplication(), list)
             // Tell when songs arrived while the app was open.
             val fresh = list.count { it.id !in before }
             if (wasLoaded && before.isNotEmpty() && fresh > 0) {

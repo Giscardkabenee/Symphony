@@ -99,7 +99,9 @@ object ArtistInfos {
             val title = wikiTitle(lang, name) ?: continue
             val summary = get("https://$lang.wikipedia.org/api/rest_v1/page/summary/" + enc(title.replace(' ', '_')))
                 ?.let { JSONObject(it) } ?: continue
-            val thumb = summary.optJSONObject("thumbnail") ?: continue
+            // The full picture when it is a reasonable size (sharp in the big header), otherwise the thumbnail.
+            val original = summary.optJSONObject("originalimage")
+            val thumb = original?.takeIf { it.optInt("width") in 400..1600 } ?: summary.optJSONObject("thumbnail") ?: continue
             val source = thumb.optString("source")
             if (source.isBlank() || source.contains(".svg", ignoreCase = true)) continue
             if (thumb.optInt("width") < 120) continue

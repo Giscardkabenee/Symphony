@@ -1,5 +1,7 @@
 package com.symphony.music.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -603,7 +605,7 @@ private fun ImmersivePage(albumId: Long?, label: String, content: @Composable ()
     val fallback = lerp(colorFor(label), Color.Black, 0.45f)
     val found by produceState<Color?>(null, albumId) { value = dominantColor(context, artworkUri(albumId)) }
     val band by animateColorAsState(found?.let { lerp(it, Color.Black, 0.5f) } ?: fallback, tween(500), label = "band")
-    val scheme = MaterialTheme.colorScheme.copy(
+    val scheme = DarkScheme.copy(
         onSurface = Color.White,
         onBackground = Color.White,
         onSurfaceVariant = Color.White.copy(alpha = 0.72f),
@@ -696,7 +698,6 @@ fun ArtistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onAlbum:
     }
     val albumIds = remember(artist) { artist.songs.map { it.albumId }.toSet() }
     val artistAlbums = albums.filter { it.id in albumIds }
-    val subtitle = pluralStringResource(R.plurals.albums_count, artist.albumCount, artist.albumCount) + " · " + pluralStringResource(R.plurals.songs_count, artist.songs.size, artist.songs.size)
     val context = LocalContext.current
     val info by produceState<com.symphony.music.data.ArtistBio?>(null, artist.name, settings.artistInfo) {
         value = if (settings.artistInfo) com.symphony.music.data.ArtistInfos.find(context, artist.name) else null
@@ -705,14 +706,59 @@ fun ArtistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onAlbum:
     val ownedLatest = remember(latest, artistAlbums) {
         latest?.let { r -> artistAlbums.firstOrNull { it.title.trim().equals(r.title.trim(), ignoreCase = true) }?.id }
     }
+    // "Popular": the artist's songs you play most come first.
+    val popular = remember(artist, settings.playCounts) { artist.songs.sortedByDescending { settings.playCounts[it.id] ?: 0 } }
     var allSongs by remember(artist.name) { mutableStateOf(false) }
-    val shownSongs = if (allSongs || artist.songs.size <= 6) artist.songs.size else 5
+    val shownSongs = if (allSongs || popular.size <= 6) popular.size else 5
+    val stats = buildList {
+        info?.fans?.takeIf { it > 0 }?.let { add(stringResource(R.string.artist_fans_short, shortCount(it))) }
+        add(pluralStringResource(R.plurals.albums_count, artist.albumCount, artist.albumCount))
+        add(pluralStringResource(R.plurals.songs_count, artist.songs.size, artist.songs.size))
+    }.joinToString(" · ")
     ImmersivePage(artist.songs.firstOrNull()?.albumId, artist.name) {
     LazyColumn(contentPadding = PaddingValues(bottom = BarSpace)) {
+        item { ArtistHero(artist.name, settings.artistPhotos, artist.songs.firstOrNull()?.albumId, onBack) }
         item {
-            DetailHeader(artist.name, subtitle, null, artist.name, onBack, artistPhotos = settings.artistPhotos,
-                onPlay = { vm.play(artist.songs, 0) },
-                onShuffle = { vm.play(artist.songs, 0, shuffle = true) })
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
+                Text(stats, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                            .clickable(onClickLabel = stringResource(R.string.shuffle)) { vm.play(artist.songs, 0, shuffle = true) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle), tint = Color.White) }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(62.dp)
+                            .shadow(10.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .clickable(onClickLabel = stringResource(R.string.play)) { vm.play(popular, 0) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(34.dp)) }
+                }
+            }
+        }
+        item { SectionHeader(stringResource(R.string.popular)) }
+        items(shownSongs) { i ->
+            val song = popular[i]
+            QueueSwipe({ vm.playNext(song) }, { vm.addToQueue(song) }) {
+                PopularRow(i + 1, song, settings.playCounts[song.id] ?: 0, state.current?.id == song.id, { onMore(song) }) { vm.play(popular, i) }
+            }
+        }
+        if (popular.size > 6) item {
+            TextButton(onClick = { allSongs = !allSongs }, modifier = Modifier.padding(start = 8.dp)) {
+                Text(
+                    if (allSongs) stringResource(R.string.read_less) else stringResource(R.string.show_all_songs, popular.size),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         if (latest != null) item { LatestRelease(latest, ownedLatest, onAlbum) }
         if (artistAlbums.isNotEmpty()) {
@@ -726,28 +772,117 @@ fun ArtistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onAlbum:
                 }
             }
         }
-        item { SectionHeader(stringResource(R.string.songs)) }
-        items(shownSongs) { i ->
-            val song = artist.songs[i]
-            QueueSwipe({ vm.playNext(song) }, { vm.addToQueue(song) }) {
-                SongRow(song, active = state.current?.id == song.id, onMore = { onMore(song) }) { vm.play(artist.songs, i) }
-            }
-        }
-        if (artist.songs.size > 6) item {
-            TextButton(onClick = { allSongs = !allSongs }, modifier = Modifier.padding(start = 8.dp)) {
-                Text(
-                    if (allSongs) stringResource(R.string.read_less) else stringResource(R.string.show_all_songs, artist.songs.size),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
         info?.let { i ->
             item { ArtistAboutCard(artist.name, i, settings.artistPhotos) }
             item { ArtistNews(i) }
         }
     }
 }
+}
+
+private fun shortCount(count: Int): String = when {
+    count >= 1_000_000 -> String.format(java.util.Locale.getDefault(), "%.1f M", count / 1_000_000f)
+    count >= 1_000 -> String.format(java.util.Locale.getDefault(), "%.1f k", count / 1_000f)
+    else -> count.toString()
+}
+
+/**
+ * Spotify-style artist header: the photo across the whole width, the name large over its lower part,
+ * and the picture melting downwards into Symphony's coloured blur instead of a hard edge.
+ */
+@Composable
+private fun ArtistHero(name: String, photos: Boolean, fallbackAlbum: Long?, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val before = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = false
+        onDispose { if (before != null) controller?.isAppearanceLightStatusBars = before }
+    }
+    val url by produceState<String?>(null, name, photos) {
+        value = if (photos) com.symphony.music.data.ArtistImages.find(context, name) else null
+    }
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
+        val melt = Modifier
+            .matchParentSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        0.55f to Color.Black,
+                        0.8f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        if (url != null) {
+            coil.compose.AsyncImage(
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(url)
+                    .addHeader("User-Agent", com.symphony.music.data.ArtistImages.USER_AGENT)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = androidx.compose.ui.BiasAlignment(0f, -0.6f),
+                modifier = melt,
+            )
+        } else if (fallbackAlbum != null) {
+            Artwork(fallbackAlbum, name, melt, RectangleShape)
+        }
+        // A soft shade at the top keeps the time and the back button readable on any photo.
+        Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
+        FilledTonalIconButton(
+            onClick = onBack,
+            modifier = Modifier.statusBarsPadding().padding(start = 16.dp, top = 8.dp),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.35f), contentColor = Color.White),
+        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back)) }
+        Text(
+            text = name,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+            color = Color.White,
+            fontSize = 46.sp,
+            lineHeight = 50.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.displaySmall.copy(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(0f, 2f), 12f),
+            ),
+        )
+    }
+}
+
+/** A numbered row in "Popular": rank, cover, title, and how often you played it. */
+@Composable
+private fun PopularRow(rank: Int, song: Song, plays: Int, active: Boolean, onMore: () -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier.cascade().fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(rank.toString(), modifier = Modifier.width(30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+        Artwork(song.albumId, song.album, Modifier.size(52.dp), RoundedCornerShape(8.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (plays > 0) pluralStringResource(R.plurals.plays_count, plays, plays) else song.album,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (active) PlayingBars(LocalIsPlaying.current, Color.White, Modifier.size(width = 18.dp, height = 16.dp))
+        IconButton(onClick = onMore) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
@@ -919,8 +1054,6 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                 SettingSwitch(Icons.Rounded.SurroundSound, stringResource(R.string.spatial), stringResource(R.string.spatial_desc), settings.spatial) { vm.setFlag(Flags.SPATIAL, it) }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 SettingSwitch(Icons.Rounded.AutoAwesome, stringResource(R.string.automix), stringResource(R.string.automix_desc), settings.automix) { vm.setFlag(Flags.AUTOMIX, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.RecordVoiceOver, stringResource(R.string.dj_voice), stringResource(R.string.dj_voice_desc), settings.djVoice) { vm.setFlag(Flags.DJ_VOICE, it) }
                 if (settings.automix) {
                     var seconds by remember(settings.automixSeconds) { mutableFloatStateOf(settings.automixSeconds.toFloat()) }
                     Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {

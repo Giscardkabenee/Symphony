@@ -103,6 +103,9 @@ fun isDark(themeMode: Int): Boolean = when (themeMode) {
     else -> isSystemInDarkTheme()
 }
 
+/** The dark palette, as the base of pages that are always dark. */
+internal val DarkScheme: androidx.compose.material3.ColorScheme get() = DarkColors
+
 /** Dark colours whatever the theme, for things drawn over the dark immersive pages (album, artist, playlist). */
 @Composable
 fun AlwaysDark(content: @Composable () -> Unit) {
