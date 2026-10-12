@@ -352,7 +352,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 // The player's content only shows once the sheet is big enough, so nothing is squeezed.
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
-                        alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f)
+                        alpha = ((p - 0.6f) / 0.3f).coerceIn(0f, 1f)
                         translationY = (1f - p) * 36.dp.toPx() + dragY.value
                     },
                 ) {
@@ -385,7 +385,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                         Modifier
                             .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                             .size(with(density) { side.toDp() })
-                            .graphicsLayer { alpha = ((1f - p) / 0.15f).coerceIn(0f, 1f) },
+                            .graphicsLayer { alpha = ((1f - p) / 0.3f).coerceIn(0f, 1f) },
                         RoundedCornerShape((12f * (1f - p)).dp),
                     )
                 }
