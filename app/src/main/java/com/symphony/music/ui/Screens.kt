@@ -992,6 +992,11 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     if (equalizer) EqualizerSheet(vm) { equalizer = false }
     var headphones by remember { mutableStateOf(false) }
     if (headphones) HeadphoneSheet(vm) { headphones = false }
+    // The audio path of the song playing, opened from here (it is no longer on the home screen).
+    val playing by vm.state.collectAsStateWithLifecycle()
+    var audioPath by remember { mutableStateOf(false) }
+    val nowSong = playing.current
+    if (audioPath && nowSong != null) AudioPathSheet(nowSong, settings) { audioPath = false }
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BarSpace)) {
         stickyHeader {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f)).statusBarsPadding().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1070,6 +1075,25 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                             steps = 9,
                         )
                     }
+                }
+                HorizontalDivider(Modifier.padding(start = 56.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = nowSong != null) { audioPath = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.ap_title), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (nowSong != null) stringResource(R.string.ap_settings_desc, nowSong.title) else stringResource(R.string.ap_waiting),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 Row(

@@ -210,6 +210,11 @@ fun Modifier.playerChip(): Modifier = this
     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.22f))))
     .border(0.6.dp, Color.White.copy(alpha = 0.3f), CircleShape)
 
+/** Lets the player's cover drag the whole player down like a card (Apple Music style). */
+class PlayerDrag(val onDrag: (Float) -> Unit, val onRelease: () -> Unit)
+
+val LocalPlayerDrag = androidx.compose.runtime.compositionLocalOf<PlayerDrag?> { null }
+
 /** Where the mini-player and its cover sit, so the full player can grow out of them. */
 object PlayerMorph {
     var capsule by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)

@@ -474,4 +474,5 @@
     <string name="recents">Récents</string>
     <string name="card_resampled">Rééchantillonné par Android</string>
     <string name="card_converted">Sortie convertie</string>
+    <string name="ap_settings_desc">En cours : %s</string>
 </resources>

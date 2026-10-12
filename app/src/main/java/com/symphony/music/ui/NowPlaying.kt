@@ -361,12 +361,18 @@ private fun Cover(song: Song, fullCover: Boolean, scale: Float, doubleTap: Boole
             if (doubleTap) onSeekBy(if (offset.x < size.width / 2f) -5000L else 5000L)
         })
     }
-    val drag = Modifier.pointerInput(Unit) {
+    // Dragging down moves the whole player with the finger; let go far enough and it closes.
+    val handler = LocalPlayerDrag.current
+    val drag = Modifier.pointerInput(handler) {
         var total = 0f
         detectVerticalDragGestures(
             onDragStart = { total = 0f },
-            onDragEnd = { if (total > 160f) onClose() },
-        ) { _, amount -> total += amount }
+            onDragEnd = { if (handler != null) handler.onRelease() else if (total > 160f) onClose() },
+            onDragCancel = { handler?.onRelease() },
+        ) { _, amount ->
+            total += amount
+            handler?.onDrag(amount)
+        }
     }
     if (fullCover && bleed) {
         // Edge to edge from the very top, a little taller than the space above the title.
@@ -613,7 +619,10 @@ private fun LyricsView(
     }
     val context = LocalContext.current
     val store = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    var target by remember { mutableStateOf(store.getString("lyrics_tr", "") ?: "") }
+    var target by remember {
+        val saved = store.getString("lyrics_tr", "") ?: ""
+        mutableStateOf(if (saved.isEmpty() || com.symphony.music.data.LyricsTranslator.targets.any { it.first == saved }) saved else "fr")
+    }
     var menu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }

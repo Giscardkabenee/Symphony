@@ -386,8 +386,6 @@ fun HomeScreen(
                 }
             }
         }
-        // Live audio path, one tap from home (what plays, and how it reaches you).
-        if (state.current != null) item { AudioPathCard(state.current!!, settings) }
         // Recents: four songs per column, swiped column by column.
         if (recent.isNotEmpty()) {
             item {

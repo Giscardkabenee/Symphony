@@ -1,5 +1,7 @@
 package com.symphony.music
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.luminance
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
@@ -204,7 +206,30 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
     val openPlaylist: (String) -> Unit = { nav.navigate("playlist/" + Uri.encode(it)) }
     val openMenu: (Song) -> Unit = { menuSong = it }
 
-    Box(Modifier.fillMaxSize()) {
+    // The full player grows out of the mini-player: the sheet widens from the capsule to the whole
+    // screen with its corners straightening, while the cover flies from its small square to the top.
+    val opening = playerOpen && state.current != null
+    val openness by animateFloatAsState(
+        targetValue = if (opening) 1f else 0f,
+        animationSpec = if (opening) spring(dampingRatio = 0.88f, stiffness = 230f) else spring(dampingRatio = 1f, stiffness = 320f),
+        label = "open",
+    )
+    // Apple-Music-style drag: the open player follows the finger down as a card, the page behind
+    // grows back to full size; let go low enough and it closes into the mini-player, else springs back.
+    val dragY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragScope = androidx.compose.runtime.rememberCoroutineScope()
+    var screenH by remember { mutableStateOf(1f) }
+    val playerDrag = remember {
+        com.symphony.music.ui.PlayerDrag(
+            onDrag = { dy -> dragScope.launch { dragY.snapTo((dragY.value + dy).coerceAtLeast(0f)) } },
+            onRelease = {
+                if (dragY.value > screenH * 0.18f) playerOpen = false
+                else dragScope.launch { dragY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 420f)) }
+            },
+        )
+    }
+    LaunchedEffect(openness < 0.001f) { if (openness < 0.001f) dragY.snapTo(0f) }
+    Box(Modifier.fillMaxSize().onSizeChanged { screenH = it.height.toFloat().coerceAtLeast(1f) }) {
         CompositionLocalProvider(com.symphony.music.ui.LocalIsPlaying provides state.isPlaying) {
         // Tabs cross-fade quickly; detail pages slide in from the right and back out the same way.
         val tabRoutes = setOf("home", "music", "search")
@@ -212,7 +237,24 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
         NavHost(
             navController = nav,
             startDestination = "home",
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            modifier = Modifier
+                .fillMaxSize()
+                // Behind the open player the page sits slightly smaller, rounded and dimmed, like a card
+                // underneath; it grows back as the player is dragged away or closes.
+                .graphicsLayer {
+                    val k = openness * (1f - (dragY.value / screenH).coerceIn(0f, 1f))
+                    val scale = 1f - 0.06f * k
+                    scaleX = scale
+                    scaleY = scale
+                    clip = k > 0.001f
+                    shape = RoundedCornerShape((28f * k).dp)
+                }
+                .drawWithContent {
+                    drawContent()
+                    val k = openness * (1f - (dragY.value / screenH).coerceIn(0f, 1f))
+                    if (k > 0.001f) drawRect(androidx.compose.ui.graphics.Color.Black, alpha = 0.35f * k)
+                }
+                .hazeSource(hazeState),
             enterTransition = {
                 if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
                 else slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(260))
@@ -269,14 +311,6 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
         if (darkPage) com.symphony.music.ui.AlwaysDark { bar() } else bar()
         }
 
-        // The full player grows out of the mini-player: the sheet widens from the capsule to the whole
-        // screen with its corners straightening, while the cover flies from its small square to the top.
-        val opening = playerOpen && state.current != null
-        val openness by animateFloatAsState(
-            targetValue = if (opening) 1f else 0f,
-            animationSpec = if (opening) spring(dampingRatio = 0.88f, stiffness = 230f) else spring(dampingRatio = 1f, stiffness = 320f),
-            label = "open",
-        )
         val nowSong = state.current
         // The growing sheet takes the cover's colour, the same the player itself uses, so the change is seamless.
         val morphContext = androidx.compose.ui.platform.LocalContext.current
@@ -295,11 +329,13 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                     .drawWithContent {
                         val from = com.symphony.music.ui.PlayerMorph.capsule
                             ?: androidx.compose.ui.geometry.Rect(0f, size.height * 0.86f, size.width, size.height)
+                        val dy = dragY.value
                         val l = from.left + (0f - from.left) * p
-                        val t = from.top + (0f - from.top) * p
+                        val t = from.top + (dy - from.top) * p
                         val r = from.right + (size.width - from.right) * p
-                        val b = from.bottom + (size.height - from.bottom) * p
-                        val radius = (1f - p) * 30.dp.toPx()
+                        val b = from.bottom + (size.height + dy - from.bottom) * p
+                        // Rounded while small, and while being dragged down as a card.
+                        val radius = (1f - p) * 30.dp.toPx() + p * (dy / 3f).coerceAtMost(34.dp.toPx())
                         val path = androidx.compose.ui.graphics.Path().apply {
                             addRoundRect(androidx.compose.ui.geometry.RoundRect(l, t, r, b, androidx.compose.ui.geometry.CornerRadius(radius)))
                         }
@@ -317,9 +353,10 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
                         alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f)
-                        translationY = (1f - p) * 36.dp.toPx()
+                        translationY = (1f - p) * 36.dp.toPx() + dragY.value
                     },
                 ) {
+                    CompositionLocalProvider(com.symphony.music.ui.LocalPlayerDrag provides playerDrag) {
                     NowPlaying(
                         vm = vm,
                         onClose = { playerOpen = false },
@@ -329,6 +366,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                             openArtist(it)
                         },
                     )
+                    }
                 }
             }
             // The flying cover, from the mini-player's square to the top of the screen; it melts
@@ -339,7 +377,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val w = constraints.maxWidth.toFloat()
                     val left = start.left * (1f - p)
-                    val top = start.top * (1f - p)
+                    val top = start.top * (1f - p) + dragY.value * p
                     val side = start.width + (w - start.width) * p
                     com.symphony.music.ui.Artwork(
                         nowSong.albumId,

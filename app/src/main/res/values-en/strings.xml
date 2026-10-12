@@ -473,4 +473,5 @@
     <string name="recents">Recents</string>
     <string name="card_resampled">Resampled by Android</string>
     <string name="card_converted">Output converted</string>
+    <string name="ap_settings_desc">Now playing: %s</string>
 </resources>

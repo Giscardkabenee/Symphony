@@ -29,7 +29,7 @@ import kotlin.coroutines.resumeWithException
  */
 object LyricsTranslator {
     /** Languages offered as targets: code to name in that language. */
-    val targets = listOf("fr" to "Français", "en" to "English", "sw" to "Kiswahili", "ln" to "Lingála", "es" to "Español", "pt" to "Português")
+    val targets = listOf("fr" to "Français", "en" to "English")
 
     class Result(val lines: List<String?>, val failed: Boolean)
 
