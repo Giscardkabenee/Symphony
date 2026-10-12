@@ -1,5 +1,6 @@
 package com.symphony.music
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.luminance
@@ -229,6 +230,21 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
         )
     }
     LaunchedEffect(openness < 0.001f) { if (openness < 0.001f) dragY.snapTo(0f) }
+    // The bar folds onto one line while a page scrolls down, and unfolds when it scrolls back up.
+    var barFolded by remember { mutableStateOf(false) }
+    val barScroll = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (consumed.y < -8f) barFolded = true else if (consumed.y > 8f) barFolded = false
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(route) { barFolded = false }
     Box(Modifier.fillMaxSize().onSizeChanged { screenH = it.height.toFloat().coerceAtLeast(1f) }) {
         CompositionLocalProvider(com.symphony.music.ui.LocalIsPlaying provides state.isPlaying) {
         // Tabs cross-fade quickly; detail pages slide in from the right and back out the same way.
@@ -254,6 +270,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                     val k = openness * (1f - (dragY.value / screenH).coerceIn(0f, 1f))
                     if (k > 0.001f) drawRect(androidx.compose.ui.graphics.Color.Black, alpha = 0.35f * k)
                 }
+                .nestedScroll(barScroll)
                 .hazeSource(hazeState),
             enterTransition = {
                 if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
@@ -303,6 +320,7 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 onToggle = { vm.toggle() },
                 onNext = { vm.next() },
                 onPrevious = { vm.previous() },
+                collapsed = barFolded,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 hideLabels = settings.hideLabels,
                 classic = settings.classicBar,

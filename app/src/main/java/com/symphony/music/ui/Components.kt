@@ -1,5 +1,7 @@
 package com.symphony.music.ui
 
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.lerp
@@ -525,164 +527,179 @@ fun FloatingBar(
     modifier: Modifier = Modifier,
     hideLabels: Boolean = false,
     onPrevious: () -> Unit = {},
+    collapsed: Boolean = false,
     classic: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val dark = scheme.background.luminance() < 0.5f
     val song = state.current
-    // One capsule for the mini-player and the tabs, lightly tinted with the cover's colour.
+    // Liquid glass, tinted by the playing cover.
     val found by produceState<Color?>(null, song?.albumId) {
         value = song?.let { dominantColor(context, artworkUri(it.albumId)) }
     }
-    val base = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
-    val capsule by animateColorAsState(
-        found?.let { lerp(base, it, if (dark) 0.24f else 0.10f) } ?: base,
-        tween(600),
-        label = "capsule",
-    )
-    val accent by animateColorAsState(
-        found?.let { if (dark) lerp(it, Color.White, 0.35f) else lerp(it, Color.Black, 0.15f) } ?: scheme.onSurface,
-        tween(600),
-        label = "accent",
-    )
-    val edge = scheme.outlineVariant.copy(alpha = if (dark) 0.3f else 0.45f)
-    val shape = RoundedCornerShape(30.dp)
+    // Folded on one line while a page scrolls down (only when something is playing).
+    val folded = collapsed && song != null
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val shift = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Swipe the mini-player sideways to change song; it follows the finger and springs back.
+    val swipe = Modifier.pointerInput(Unit) {
+        detectHorizontalDragGestures(
+            onDragEnd = {
+                val x = shift.value
+                if (x < -110f) { onNext(); view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
+                else if (x > 110f) { onPrevious(); view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
+                scope.launch { shift.animateTo(0f, spring(dampingRatio = 0.6f)) }
+            },
+            onDragCancel = { scope.launch { shift.animateTo(0f, spring(dampingRatio = 0.6f)) } },
+        ) { _, amount -> scope.launch { shift.snapTo((amount * 0.6f + shift.value).coerceIn(-220f, 220f)) } }
+    }
+    val playPause: @Composable () -> Unit = {
+        IconButton(onClick = onToggle) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = state.isPlaying,
+                transitionSpec = {
+                    (scaleIn(spring(dampingRatio = 0.5f), initialScale = 0.4f) + fadeIn(tween(150))) togetherWith
+                        (scaleOut(tween(120), targetScale = 0.4f) + fadeOut(tween(120)))
+                },
+                label = "miniToggle",
+            ) { playing ->
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+    }
+    // The song: round cover, title and artist, sliding in from below when it changes.
+    val songInfo: @Composable (Modifier, Boolean) -> Unit = { mod, compact ->
+        androidx.compose.animation.AnimatedContent(
+            targetState = song,
+            transitionSpec = {
+                (slideInVertically(tween(380)) { it } + fadeIn(tween(380))) togetherWith
+                    (slideOutVertically(tween(300)) { -it } + fadeOut(tween(220)))
+            },
+            contentKey = { it?.id },
+            modifier = mod.graphicsLayer {
+                translationX = shift.value
+                alpha = 1f - (kotlin.math.abs(shift.value) / 400f)
+            },
+            label = "miniSong",
+        ) { s ->
+            if (s != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Artwork(
+                    s.albumId, s.album,
+                    Modifier.size(if (compact) 40.dp else 44.dp).onGloballyPositioned { PlayerMorph.cover = it.boundsInRoot() },
+                    CircleShape,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    val tabItems = tabs.map { Triple(it.route, it.label, it.icon) }
+    val active = tabItems.firstOrNull { it.first == route } ?: tabItems.first()
+    val sizeSpring = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // The page fades into the background behind the bar, so nothing reads through it.
-            .background(
-                Brush.verticalGradient(
-                    0f to scheme.background.copy(alpha = 0f),
-                    0.25f to scheme.background.copy(alpha = 0.92f),
-                    0.45f to scheme.background,
-                    1f to scheme.background,
-                )
-            )
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
-                .clip(shape)
-                .background(capsule)
-                .border(1.dp, edge, shape)
-                .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)),
+        // 1. Unfolded: the mini-player on its own glass pill above the tabs.
+        AnimatedVisibility(
+            visible = song != null && !folded,
+            enter = fadeIn(tween(220)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+            exit = fadeOut(tween(160)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)),
         ) {
-            if (song != null) {
-                // Swipe the mini-player sideways to change song; it follows the finger and springs back.
-                val view = LocalView.current
-                val scope = rememberCoroutineScope()
-                val shift = remember { androidx.compose.animation.core.Animatable(0f) }
+            GlassBox(glass = true, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(62.dp), accent = found) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                    Modifier
+                        .fillMaxSize()
                         .onGloballyPositioned { PlayerMorph.capsule = it.boundsInRoot() }
-                        .height(66.dp)
                         .clickable(onClick = onOpenPlayer)
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    val x = shift.value
-                                    if (x < -110f) { onNext(); view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
-                                    else if (x > 110f) { onPrevious(); view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) }
-                                    scope.launch { shift.animateTo(0f, spring(dampingRatio = 0.6f)) }
-                                },
-                                onDragCancel = { scope.launch { shift.animateTo(0f, spring(dampingRatio = 0.6f)) } },
-                            ) { _, amount -> scope.launch { shift.snapTo((shift.value + amount * 0.6f).coerceIn(-220f, 220f)) } }
-                        }
-                        .padding(start = 10.dp, end = 6.dp),
+                        .then(swipe)
+                        .padding(start = 9.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = song,
-                        transitionSpec = {
-                            (slideInVertically(tween(380)) { it } + fadeIn(tween(380))) togetherWith
-                                (slideOutVertically(tween(300)) { -it } + fadeOut(tween(220)))
-                        },
-                        contentKey = { it.id },
-                        modifier = Modifier.weight(1f).graphicsLayer {
-                            translationX = shift.value
-                            alpha = 1f - (kotlin.math.abs(shift.value) / 400f)
-                        },
-                        label = "miniSong",
-                    ) { s ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Artwork(s.albumId, s.album, Modifier.size(46.dp).onGloballyPositioned { PlayerMorph.cover = it.boundsInRoot() }, RoundedCornerShape(12.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    songInfo(Modifier.weight(1f), false)
+                    playPause()
+                    IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, stringResource(R.string.next), Modifier.size(26.dp)) }
+                }
+            }
+        }
+        // 2. The tabs and the search circle; folded, the tabs shrink to the current one and the
+        //    mini-player slides in between.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassBox(
+                glass = true,
+                shape = CircleShape,
+                modifier = (if (folded) Modifier.size(62.dp) else Modifier.weight(1f).height(64.dp)).animateContentSize(sizeSpring),
+                accent = found,
+            ) {
+                if (folded) {
+                    Box(Modifier.fillMaxSize().clickable { onTab(active.first) }, contentAlignment = Alignment.Center) {
+                        Icon(active.third, contentDescription = stringResource(active.second), modifier = Modifier.size(26.dp))
+                    }
+                } else {
+                    Row(Modifier.fillMaxSize().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        tabItems.forEach { (r, label, icon) ->
+                            val on = r == route
+                            val fill by animateColorAsState(if (on) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent, tween(240), label = "tabFill")
+                            val tint by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(240), label = "tabTint")
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(fill)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                        onTab(r)
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(icon, contentDescription = stringResource(label), tint = tint, modifier = Modifier.size(24.dp))
+                                if (!hideLabels) Text(stringResource(label), color = tint, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                             }
                         }
                     }
-                    IconButton(onClick = onToggle) {
-                        androidx.compose.animation.AnimatedContent(
-                            targetState = state.isPlaying,
-                            transitionSpec = {
-                                (scaleIn(spring(dampingRatio = 0.5f), initialScale = 0.4f) + fadeIn(tween(150))) togetherWith
-                                    (scaleOut(tween(120), targetScale = 0.4f) + fadeOut(tween(120)))
-                            },
-                            label = "miniToggle",
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = onNext) {
-                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.next), Modifier.size(26.dp))
-                    }
-                }
-                // Progress, in the cover's colour.
-                val fraction = if (state.duration > 0) (state.position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
-                Box(
-                    Modifier
-                        .padding(horizontal = 18.dp)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(scheme.onSurface.copy(alpha = 0.12f)),
-                ) {
-                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent))
                 }
             }
-            // Tabs: equal slots, a soft marker gliding under the chosen one.
-            val items = tabs.map { Triple(it.route, it.label, it.icon) } + Triple("search", R.string.search, Icons.Rounded.Search)
-            val selected = items.indexOfFirst { it.first == route }
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            AnimatedVisibility(
+                visible = folded,
+                modifier = Modifier.weight(1f),
+                enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(140)) + shrinkHorizontally(tween(220)),
             ) {
-                val slot = maxWidth / items.size
-                val markerX by animateDpAsState(
-                    targetValue = slot * selected.coerceAtLeast(0),
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
-                    label = "marker",
-                )
-                val markerAlpha by animateFloatAsState(if (selected >= 0) 1f else 0f, tween(200), label = "markerAlpha")
-                Box(
-                    Modifier
-                        .offset(x = markerX)
-                        .width(slot)
-                        .fillMaxHeight()
-                        .graphicsLayer { alpha = markerAlpha }
-                        .clip(CircleShape)
-                        .background(scheme.onSurface.copy(alpha = if (dark) 0.14f else 0.08f))
-                )
-                Row(Modifier.fillMaxSize()) {
-                    items.forEachIndexed { i, (r, label, icon) ->
-                        TabSlot(icon, stringResource(label), i == selected, !hideLabels, Modifier.width(slot).fillMaxHeight(), selectedTint = scheme.onSurface) {
-                            if (r == "search") onSearch() else onTab(r)
-                        }
+                GlassBox(glass = true, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(62.dp), accent = found) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { PlayerMorph.capsule = it.boundsInRoot() }
+                            .clickable(onClick = onOpenPlayer)
+                            .then(swipe)
+                            .padding(start = 10.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        songInfo(Modifier.weight(1f), true)
+                        playPause()
                     }
+                }
+            }
+            GlassBox(glass = true, shape = CircleShape, modifier = Modifier.size(if (folded) 62.dp else 64.dp), accent = found) {
+                val on = route == "search"
+                Box(
+                    Modifier.fillMaxSize().background(if (on) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent).clickable(onClick = onSearch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search), modifier = Modifier.size(26.dp), tint = if (on) scheme.onSurface else scheme.onSurfaceVariant)
                 }
             }
         }
