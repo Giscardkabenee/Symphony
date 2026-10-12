@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,10 +112,10 @@ fun ListeningCard(vm: PlayerViewModel, photos: Boolean, onArtist: (String) -> Un
         Row(verticalAlignment = Alignment.Bottom) {
             Text(NumberFormat.getIntegerInstance().format(minutes), color = white, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 52.sp)
             Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.listen_minutes), color = white.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 9.dp))
+            Text(pluralStringResource(R.plurals.listen_minutes, minutes.toInt()), color = white.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 9.dp))
         }
         val notes = buildList {
-            if (month.days.isNotEmpty()) add(stringResource(R.string.listen_days, month.days.size))
+            if (month.days.isNotEmpty()) add(pluralStringResource(R.plurals.listen_days, month.days.size, month.days.size))
             if (last.ms > 0 && month.ms > 0) {
                 val change = ((month.ms - last.ms) * 100 / last.ms).toInt()
                 add(stringResource(R.string.listen_vs, (if (change >= 0) "+" else "") + change + " %", monthName(-1).lowercase()))

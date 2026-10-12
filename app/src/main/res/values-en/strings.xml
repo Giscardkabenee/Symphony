@@ -483,9 +483,7 @@
     <string name="settings_none">No setting matches</string>
     <string name="listen_section">Your listening</string>
     <string name="listen_title">Your month in music · %s</string>
-    <string name="listen_minutes">minutes listened</string>
     <string name="listen_vs">%1$s vs %2$s</string>
-    <string name="listen_days">%d days with music</string>
     <string name="listen_top_artist">Top artist</string>
     <string name="listen_top_song">Top song</string>
     <string name="listen_min">%d min</string>
@@ -503,4 +501,12 @@
     <string name="type_regular_desc">Music almost every day</string>
     <string name="type_eclectic">Eclectic</string>
     <string name="type_eclectic_desc">A bit of everything, at any hour</string>
+    <plurals name="listen_minutes">
+        <item quantity="one">minute listened</item>
+        <item quantity="other">minutes listened</item>
+    </plurals>
+    <plurals name="listen_days">
+        <item quantity="one">%d day with music</item>
+        <item quantity="other">%d days with music</item>
+    </plurals>
 </resources>
