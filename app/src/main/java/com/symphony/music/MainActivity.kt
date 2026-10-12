@@ -147,6 +147,7 @@ fun SymphonyApp(vm: PlayerViewModel = viewModel()) {
     }
 
     SymphonyTheme(settings.theme) {
+      CompositionLocalProvider(com.symphony.music.ui.LocalReduceMotion provides settings.reduceMotion) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (granted) {
                 MainScaffold(vm, settings)
@@ -154,6 +155,7 @@ fun SymphonyApp(vm: PlayerViewModel = viewModel()) {
                 PermissionScreen { launcher.launch(audioPermission) }
             }
         }
+      }
     }
 }
 
@@ -273,19 +275,23 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 .nestedScroll(barScroll)
                 .hazeSource(hazeState),
             enterTransition = {
-                if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
+                if (settings.reduceMotion) fadeIn(tween(120))
+                else if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
                 else slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(260))
             },
             exitTransition = {
-                if (between(initialState.destination.route, targetState.destination.route)) fadeOut(tween(160))
+                if (settings.reduceMotion) fadeOut(tween(90))
+                else if (between(initialState.destination.route, targetState.destination.route)) fadeOut(tween(160))
                 else slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it / 12 } + fadeOut(tween(220))
             },
             popEnterTransition = {
-                if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
+                if (settings.reduceMotion) fadeIn(tween(120))
+                else if (between(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
                 else slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(240))
             },
             popExitTransition = {
-                if (between(initialState.destination.route, targetState.destination.route)) fadeOut(tween(160))
+                if (settings.reduceMotion) fadeOut(tween(90))
+                else if (between(initialState.destination.route, targetState.destination.route)) fadeOut(tween(160))
                 else slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(200))
             },
         ) {

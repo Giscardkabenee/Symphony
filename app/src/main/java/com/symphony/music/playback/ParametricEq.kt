@@ -48,6 +48,17 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
     private var djHigh = 0f
     private val djCoef = DoubleArray(10)
     private var djState = DoubleArray(0)
+    // Volume normalization: the gain heard now, gliding towards the one asked for.
+    private var level = 1f
+    private var glide = 0.0003f
+
+    private fun normalize(sample: Float): Float {
+        var v = sample * level
+        // Above full scale only when the song was raised: rounded off rather than clipped.
+        val a = kotlin.math.abs(v)
+        if (level > 1f && a > 0.85f) v = kotlin.math.sign(v) * (0.85f + 0.15f * kotlin.math.tanh((a - 0.85f) / 0.15f))
+        return v
+    }
 
     /** Picks up the DJ cut-offs; true when at least one filter is on. */
     private fun djUpdate(): Boolean {
@@ -96,6 +107,8 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
         channels = inputAudioFormat.channelCount
         rate = inputAudioFormat.sampleRate
         float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        // About a tenth of a second to reach a new level.
+        glide = (1.0 / (rate * 0.1)).toFloat()
         seen = -1
         return inputAudioFormat
     }
@@ -155,14 +168,23 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
         if (size == 0) return
         if (seen != HeadphoneEq.version.get()) rebuild()
         val dj = djUpdate()
+        val wanted = Loudness.gain(role)
+        val norm = wanted != 1f || level != 1f
         val out = replaceOutputBuffer(size)
-        if (!active && !dj) {
+        if (!active && !dj && !norm) {
             out.put(inputBuffer)
         } else if (float) {
             val input = inputBuffer.order(ByteOrder.nativeOrder())
             var ch = 0
             while (input.remaining() >= 4) {
                 var v = input.getFloat()
+                if (norm) {
+                    if (ch == 0) {
+                        level += (wanted - level) * glide
+                        if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
+                    }
+                    v = normalize(v)
+                }
                 if (active) v = filter(v, ch)
                 if (dj) v = djFilter(v, ch)
                 out.putFloat(v)
@@ -173,6 +195,13 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
             var ch = 0
             while (input.remaining() >= 2) {
                 var v = input.getShort() / 32768f
+                if (norm) {
+                    if (ch == 0) {
+                        level += (wanted - level) * glide
+                        if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
+                    }
+                    v = normalize(v)
+                }
                 if (active) v = filter(v, ch)
                 if (dj) v = djFilter(v, ch)
                 out.putShort((v * 32767f).toInt().toShort())

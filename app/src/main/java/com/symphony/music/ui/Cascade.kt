@@ -33,6 +33,9 @@ class Cascade(val origin: Offset?) {
 
 val LocalCascade = compositionLocalOf<Cascade?> { null }
 
+/** "Reduce animations": pages show up at once. */
+val LocalReduceMotion = compositionLocalOf { false }
+
 /** A fresh wave for [content] each time [key] changes, rising from [origin] (root coordinates) when given. */
 @Composable
 fun Cascading(key: Any? = Unit, origin: Offset? = null, content: @Composable () -> Unit) {
@@ -46,6 +49,7 @@ fun Cascading(key: Any? = Unit, origin: Offset? = null, content: @Composable () 
  */
 fun Modifier.cascade(): Modifier = composed {
     val cascade = LocalCascade.current ?: return@composed this
+    if (LocalReduceMotion.current) return@composed this
     val density = LocalDensity.current
     // Only what is on screen when the page opens takes part in the wave.
     val animate = remember(cascade) { SystemClock.uptimeMillis() - cascade.start < 450 }

@@ -61,6 +61,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -997,18 +999,11 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     var audioPath by remember { mutableStateOf(false) }
     val nowSong = playing.current
     if (audioPath && nowSong != null) AudioPathSheet(nowSong, settings) { audioPath = false }
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BarSpace)) {
-        stickyHeader {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f)).statusBarsPadding().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-                Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-            }
-        }
-        item { SettingsLabel(stringResource(R.string.playback)) }
-        item {
-            SettingsCard {
+    // Every row carries the words it can be found by; the search keeps the matching rows only.
+    var query by remember { mutableStateOf("") }
+    val sections = listOf(
+        stringResource(R.string.sound) to listOf(
+            SettingRow(stringResource(R.string.output_precision) + " 16-bit 32-bit float PCM") {
                 Column(Modifier.padding(16.dp)) {
                     val rate by PlaybackInfo.sampleRate.collectAsStateWithLifecycle()
                     val runningFloat by PlaybackInfo.floatOutput.collectAsStateWithLifecycle()
@@ -1047,55 +1042,12 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         Text(stringResource(R.string.restart_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Usb, stringResource(R.string.usb_dac), stringResource(R.string.usb_dac_desc), settings.usbDac) { vm.setFlag(Flags.USB_DAC, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.HighQuality, stringResource(R.string.bit_perfect), stringResource(R.string.bit_perfect_desc), settings.bitPerfect) { vm.setFlag(Flags.BIT_PERFECT, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.GraphicEq, stringResource(R.string.skip_silence), stringResource(R.string.skip_silence_desc), settings.skipSilence) { vm.setSkipSilence(it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.FastForward, stringResource(R.string.double_tap), stringResource(R.string.double_tap_desc), settings.doubleTapSeek) { vm.setFlag(Flags.DOUBLE_TAP, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Stop, stringResource(R.string.stop_on_close), stringResource(R.string.stop_on_close_desc), settings.stopOnClose) { vm.setFlag(Flags.STOP_ON_CLOSE, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.VolumeOff, stringResource(R.string.hide_volume), stringResource(R.string.hide_volume_desc), settings.hideVolume) { vm.setFlag(Flags.HIDE_VOLUME, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.SurroundSound, stringResource(R.string.spatial), stringResource(R.string.spatial_desc), settings.spatial) { vm.setFlag(Flags.SPATIAL, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.AutoAwesome, stringResource(R.string.automix), stringResource(R.string.automix_desc), settings.automix) { vm.setFlag(Flags.AUTOMIX, it) }
-                if (settings.automix) {
-                    var seconds by remember(settings.automixSeconds) { mutableFloatStateOf(settings.automixSeconds.toFloat()) }
-                    Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {
-                        Text(stringResource(R.string.automix_length, seconds.roundToInt()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Slider(
-                            value = seconds,
-                            onValueChange = { seconds = it },
-                            onValueChangeFinished = { vm.setEffect("automix_seconds", seconds.roundToInt()) },
-                            valueRange = 2f..12f,
-                            steps = 9,
-                        )
-                    }
-                }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = nowSong != null) { audioPath = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.ap_title), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (nowSong != null) stringResource(R.string.ap_settings_desc, nowSong.title) else stringResource(R.string.ap_waiting),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
+            },
+            switchRow(Icons.Rounded.Usb, R.string.usb_dac, R.string.usb_dac_desc, settings.usbDac) { vm.setFlag(Flags.USB_DAC, it) },
+            switchRow(Icons.Rounded.HighQuality, R.string.bit_perfect, R.string.bit_perfect_desc, settings.bitPerfect) { vm.setFlag(Flags.BIT_PERFECT, it) },
+            switchRow(Icons.Rounded.VolumeUp, R.string.normalize, R.string.normalize_desc, settings.normalize) { vm.setFlag(Flags.NORMALIZE, it) },
+            switchRow(Icons.Rounded.SurroundSound, R.string.spatial, R.string.spatial_desc, settings.spatial) { vm.setFlag(Flags.SPATIAL, it) },
+            SettingRow(stringResource(R.string.equalizer)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { equalizer = true }.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1108,7 +1060,8 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
+            },
+            SettingRow(stringResource(R.string.hp_title) + " AutoEq") {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { headphones = true }.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1130,30 +1083,70 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-        }
-        item { SettingsLabel(stringResource(R.string.appearance)) }
-        item {
-            // The name shown in the home greeting, saved a moment after typing stops.
-            var name by remember(settings.userName) { mutableStateOf(settings.userName) }
-            LaunchedEffect(name) {
-                kotlinx.coroutines.delay(600)
-                if (name.trim() != settings.userName) vm.setUserName(name)
-            }
-            SettingsCard {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(30) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.user_name)) },
-                    supportingText = { Text(stringResource(R.string.user_name_desc)) },
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-        item {
-            SettingsCard {
+            },
+            SettingRow(stringResource(R.string.ap_title) + " bit-perfect") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = nowSong != null) { audioPath = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.ap_title), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (nowSong != null) stringResource(R.string.ap_settings_desc, nowSong.title) else stringResource(R.string.ap_waiting),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+        ),
+        stringResource(R.string.playback) to listOf(
+            switchRow(Icons.Rounded.GraphicEq, R.string.skip_silence, R.string.skip_silence_desc, settings.skipSilence) { vm.setSkipSilence(it) },
+            SettingRow(stringResource(R.string.automix) + " " + stringResource(R.string.automix_desc) + " crossfade fondu") {
+                SettingSwitch(Icons.Rounded.AutoAwesome, stringResource(R.string.automix), stringResource(R.string.automix_desc), settings.automix) { vm.setFlag(Flags.AUTOMIX, it) }
+                if (settings.automix) {
+                    var seconds by remember(settings.automixSeconds) { mutableFloatStateOf(settings.automixSeconds.toFloat()) }
+                    Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {
+                        Text(stringResource(R.string.automix_length, seconds.roundToInt()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Slider(
+                            value = seconds,
+                            onValueChange = { seconds = it },
+                            onValueChangeFinished = { vm.setEffect("automix_seconds", seconds.roundToInt()) },
+                            valueRange = 2f..12f,
+                            steps = 9,
+                        )
+                    }
+                }
+            },
+            switchRow(Icons.Rounded.FastForward, R.string.double_tap, R.string.double_tap_desc, settings.doubleTapSeek) { vm.setFlag(Flags.DOUBLE_TAP, it) },
+            switchRow(Icons.Rounded.Stop, R.string.stop_on_close, R.string.stop_on_close_desc, settings.stopOnClose) { vm.setFlag(Flags.STOP_ON_CLOSE, it) },
+            switchRow(Icons.Rounded.VolumeOff, R.string.hide_volume, R.string.hide_volume_desc, settings.hideVolume) { vm.setFlag(Flags.HIDE_VOLUME, it) },
+        ),
+        stringResource(R.string.appearance) to listOf(
+            SettingRow(stringResource(R.string.user_name) + " " + stringResource(R.string.user_name_desc)) {
+                // The name shown in the home greeting, saved a moment after typing stops.
+                var name by remember(settings.userName) { mutableStateOf(settings.userName) }
+                LaunchedEffect(name) {
+                    kotlinx.coroutines.delay(600)
+                    if (name.trim() != settings.userName) vm.setUserName(name)
+                }
+                run {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(30) },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.user_name)) },
+                        supportingText = { Text(stringResource(R.string.user_name_desc)) },
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    )
+                }
+            },
+            SettingRow(stringResource(R.string.theme) + " " + stringResource(R.string.theme_system) + " " + stringResource(R.string.theme_light) + " " + stringResource(R.string.theme_dark)) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.DarkMode, contentDescription = null)
@@ -1174,66 +1167,131 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.AutoAwesome, stringResource(R.string.liquid_glass), stringResource(R.string.liquid_glass_desc), settings.liquidGlass) { vm.setLiquidGlass(it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Fullscreen, stringResource(R.string.full_cover), stringResource(R.string.full_cover_desc), settings.fullCover) { vm.setFullCover(it) }
-                if (settings.fullCover) {
-                    HorizontalDivider(Modifier.padding(start = 56.dp))
-                    SettingSwitch(Icons.Rounded.Crop, stringResource(R.string.cover_bleed), stringResource(R.string.cover_bleed_desc), settings.coverBleed) { vm.setFlag(Flags.COVER_BLEED, it) }
+            },
+            switchRow(Icons.Rounded.AutoAwesome, R.string.liquid_glass, R.string.liquid_glass_desc, settings.liquidGlass, "flou blur") { vm.setLiquidGlass(it) },
+            switchRow(Icons.Rounded.Animation, R.string.reduce_motion, R.string.reduce_motion_desc, settings.reduceMotion) { vm.setFlag(Flags.REDUCE_MOTION, it) },
+            switchRow(Icons.Rounded.Fullscreen, R.string.full_cover, R.string.full_cover_desc, settings.fullCover) { vm.setFullCover(it) },
+            if (settings.fullCover) switchRow(Icons.Rounded.Crop, R.string.cover_bleed, R.string.cover_bleed_desc, settings.coverBleed) { vm.setFlag(Flags.COVER_BLEED, it) } else null,
+            switchRow(Icons.Rounded.Lyrics, R.string.synced_lyrics, R.string.synced_lyrics_desc, settings.syncedLyrics) { vm.setSyncedLyrics(it) },
+            switchRow(Icons.Rounded.Public, R.string.online_lyrics, R.string.online_lyrics_desc, settings.onlineLyrics) { vm.setFlag(Flags.ONLINE_LYRICS, it) },
+            switchRow(Icons.Rounded.AccountCircle, R.string.artist_photos, R.string.artist_photos_desc, settings.artistPhotos) { vm.setFlag(Flags.ARTIST_PHOTOS, it) },
+            switchRow(Icons.Rounded.Info, R.string.artist_info, R.string.artist_info_desc, settings.artistInfo) { vm.setFlag(Flags.ARTIST_INFO, it) },
+            switchRow(Icons.Rounded.BlurOn, R.string.blur_lyrics, R.string.blur_lyrics_desc, settings.blurLyrics) { vm.setFlag(Flags.BLUR_LYRICS, it) },
+            switchRow(Icons.Rounded.Label, R.string.hide_labels, R.string.hide_labels_desc, settings.hideLabels) { vm.setFlag(Flags.HIDE_LABELS, it) },
+        ),
+        stringResource(R.string.local_music) to listOf(
+            switchRow(Icons.Rounded.FilterAlt, R.string.filter_short, R.string.filter_short_desc, settings.filterShort) { vm.setFlag(Flags.FILTER_SHORT, it) },
+        ),
+        stringResource(R.string.app_section) to listOf(
+            SettingRow(stringResource(R.string.update) + " version") {
+                val update by vm.update.collectAsStateWithLifecycle()
+                val context = LocalContext.current
+                val status = when (update.status) {
+                    UpdateUi.CHECKING -> stringResource(R.string.update_checking)
+                    UpdateUi.UP_TO_DATE -> stringResource(R.string.update_none)
+                    UpdateUi.DOWNLOADING -> stringResource(R.string.update_downloading, update.progress)
+                    UpdateUi.ERROR -> stringResource(R.string.update_error)
+                    else -> stringResource(R.string.version_label, Updater.versionName(context), Updater.installedBuild(context))
                 }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Lyrics, stringResource(R.string.synced_lyrics), stringResource(R.string.synced_lyrics_desc), settings.syncedLyrics) { vm.setSyncedLyrics(it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Public, stringResource(R.string.online_lyrics), stringResource(R.string.online_lyrics_desc), settings.onlineLyrics) { vm.setFlag(Flags.ONLINE_LYRICS, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.AccountCircle, stringResource(R.string.artist_photos), stringResource(R.string.artist_photos_desc), settings.artistPhotos) { vm.setFlag(Flags.ARTIST_PHOTOS, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Info, stringResource(R.string.artist_info), stringResource(R.string.artist_info_desc), settings.artistInfo) { vm.setFlag(Flags.ARTIST_INFO, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.BlurOn, stringResource(R.string.blur_lyrics), stringResource(R.string.blur_lyrics_desc), settings.blurLyrics) { vm.setFlag(Flags.BLUR_LYRICS, it) }
-                HorizontalDivider(Modifier.padding(start = 56.dp))
-                SettingSwitch(Icons.Rounded.Label, stringResource(R.string.hide_labels), stringResource(R.string.hide_labels_desc), settings.hideLabels) { vm.setFlag(Flags.HIDE_LABELS, it) }
-            }
-        }
-        item { SettingsLabel(stringResource(R.string.local_music)) }
-        item {
-            SettingsCard {
-                SettingSwitch(Icons.Rounded.FilterAlt, stringResource(R.string.filter_short), stringResource(R.string.filter_short_desc), settings.filterShort) { vm.setFlag(Flags.FILTER_SHORT, it) }
-            }
-        }
-        item { SettingsLabel(stringResource(R.string.app_section)) }
-        item {
-            val update by vm.update.collectAsStateWithLifecycle()
-            val context = LocalContext.current
-            val status = when (update.status) {
-                UpdateUi.CHECKING -> stringResource(R.string.update_checking)
-                UpdateUi.UP_TO_DATE -> stringResource(R.string.update_none)
-                UpdateUi.DOWNLOADING -> stringResource(R.string.update_downloading, update.progress)
-                UpdateUi.ERROR -> stringResource(R.string.update_error)
-                else -> stringResource(R.string.version_label, Updater.versionName(context), Updater.installedBuild(context))
-            }
-            val busy = update.status == UpdateUi.CHECKING || update.status == UpdateUi.DOWNLOADING
-            SettingsCard {
+                val busy = update.status == UpdateUi.CHECKING || update.status == UpdateUi.DOWNLOADING
+                run {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.update), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Button(onClick = { vm.checkUpdate() }, enabled = !busy) {
+                            Text(stringResource(R.string.update_check), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+        ),
+    )
+    val words = remember(query) { searchWords(query) }
+    val shown = sections.map { (label, rows) ->
+        label to rows.filterNotNull().filter { row -> words.isEmpty() || words.all { it in searchWords(label + " " + row.keywords).joinToString(" ") } }
+    }.filter { it.second.isNotEmpty() }
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = BarSpace)) {
+        stickyHeader {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f)).statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                    Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+                // Search field, Bit-Perfect-style: a soft pill under the title.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.update), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
-                        Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(12.dp))
-                    Button(onClick = { vm.checkUpdate() }, enabled = !busy) {
-                        Text(stringResource(R.string.update_check), fontWeight = FontWeight.Bold)
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text(stringResource(R.string.settings_search), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = query,
+                            onValueChange = { query = it.take(40) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            item { EmptyState(stringResource(R.string.settings_none)) }
+        }
+        shown.forEach { (label, rows) ->
+            item(key = "label_$label") { SettingsLabel(label) }
+            item(key = "card_$label") {
+                SettingsCard {
+                    rows.forEachIndexed { i, row ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp))
+                        row.content()
                     }
                 }
             }
         }
     }
 }
+
+/** One row of the settings and the words it can be searched by. */
+private class SettingRow(val keywords: String, val content: @Composable () -> Unit)
+
+@Composable
+private fun switchRow(icon: ImageVector, title: Int, description: Int, checked: Boolean, extra: String = "", onChange: (Boolean) -> Unit): SettingRow {
+    val t = stringResource(title)
+    val d = stringResource(description)
+    return SettingRow("$t $d $extra") { SettingSwitch(icon, t, d, checked, onChange) }
+}
+
+/** Lower case, without accents, split into words: "Thème" finds "theme". */
+private fun searchWords(text: String): List<String> =
+    java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .split(Regex("[^a-z0-9]+"))
+        .filter { it.isNotEmpty() }
 
 @Composable
 private fun SettingsLabel(text: String) {

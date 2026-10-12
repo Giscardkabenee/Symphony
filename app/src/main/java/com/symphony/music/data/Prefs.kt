@@ -34,6 +34,8 @@ object Flags {
     const val ARTIST_INFO = "artist_info"
     const val COVER_BLEED = "cover_bleed"
     const val BIT_PERFECT = "bit_perfect"
+    const val NORMALIZE = "normalize_volume"
+    const val REDUCE_MOTION = "reduce_motion"
 }
 
 /** Number of bands the equalizer screen offers. */
@@ -83,6 +85,10 @@ data class AppSettings(
     val coverBleed: Boolean = true,
     /** USB DAC: ask Android (14+) to pass the song through untouched. */
     val bitPerfect: Boolean = false,
+    /** Every song at about the same loudness. */
+    val normalize: Boolean = false,
+    /** Pages appear at once, without the cascade and slides. */
+    val reduceMotion: Boolean = false,
 )
 
 class Prefs(context: Context) {
@@ -125,6 +131,8 @@ class Prefs(context: Context) {
             artistInfo = p[booleanPreferencesKey(Flags.ARTIST_INFO)] ?: true,
             coverBleed = p[booleanPreferencesKey(Flags.COVER_BLEED)] ?: true,
             bitPerfect = p[booleanPreferencesKey(Flags.BIT_PERFECT)] ?: false,
+            normalize = p[booleanPreferencesKey(Flags.NORMALIZE)] ?: false,
+            reduceMotion = p[booleanPreferencesKey(Flags.REDUCE_MOTION)] ?: false,
         )
     }
 

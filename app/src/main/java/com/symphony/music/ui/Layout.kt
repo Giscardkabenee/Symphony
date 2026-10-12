@@ -561,6 +561,9 @@ fun HomeScreen(
                 }
             }
         }
+        // ---- This month's listening: minutes, listener type, top artist and song.
+        item { SectionHeader(stringResource(R.string.listen_section)) }
+        item { ListeningCard(vm, settings.artistPhotos, onArtist) }
         // ---- Songs you have never (or hardly) played.
         if (rediscover.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.rediscover)) }

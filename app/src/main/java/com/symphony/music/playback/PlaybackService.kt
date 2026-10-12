@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.symphony.music.MainActivity
 import com.symphony.music.data.AppSettings
+import com.symphony.music.data.ListeningStats
 import com.symphony.music.data.Prefs
 import com.symphony.music.widget.PlayerWidget
 import kotlinx.coroutines.CoroutineScope
@@ -84,11 +85,15 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Listening time for the "your listening" card.
+                if (isPlaying) ListeningStats.begin(player.currentMediaItem?.mediaId?.toLongOrNull(), player.mediaMetadata.artist?.toString())
+                else ListeningStats.end()
                 // The opening words of a DJ set, once the first song has started.
                 if (isPlaying && DjSession.active && DjSession.intro) djVoice?.announce(player.currentMediaItem)
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                if (player.isPlaying) ListeningStats.begin(mediaItem?.mediaId?.toLongOrNull(), mediaItem?.mediaMetadata?.artist?.toString())
                 // A skip during a DJ set gets its own announcement (mixes announce from AutoMix).
                 if (DjSession.active && !DjSession.intro && reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && player.volume > 0.5f) {
                     djVoice?.announce(mediaItem)
@@ -157,6 +162,15 @@ class PlaybackService : MediaSessionService() {
         second.audioSessionId = audioSessionId
         fader = second
         djVoice = DjVoice(this, player)
+        Loudness.follow(this, player, 0, scope)
+        Loudness.follow(this, second, 1, scope)
+        ListeningStats.init(this)
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                ListeningStats.checkpoint()
+            }
+        }
         automix = AutoMix(this, player, second, scope) { item -> djVoice?.announce(item) }.also { it.start() }
         equalizer = try { Equalizer(0, audioSessionId) } catch (e: Exception) { null }
         bassBoost = try { BassBoost(0, audioSessionId) } catch (e: Exception) { null }
@@ -182,6 +196,7 @@ class PlaybackService : MediaSessionService() {
                 stopOnClose = it.stopOnClose
                 preferUsb = it.usbDac
                 wantBitPerfect = it.bitPerfect
+                Loudness.enabled = it.normalize
                 applyOutputDevice()
                 applyEffects(it)
                 automix?.enabled = it.automix
@@ -303,6 +318,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        ListeningStats.end()
         scope.cancel()
         (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(deviceCallback)
         exo = null
