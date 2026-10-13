@@ -316,6 +316,8 @@ fun HomeScreen(
         songs.filter { (settings.playCounts[it.id] ?: 0) == 0 }.ifEmpty { songs.sortedBy { settings.playCounts[it.id] ?: 0 }.take(30) }
             .shuffled(random).take(5)
     }
+    // "To rediscover": 25 songs never (or hardly) played, a new set each week.
+    val rediscoverMix = remember(songs, settings.playCounts) { buildRediscover(songs, settings.playCounts) }
     // Songs grouped by decade, oldest first, only when the files carry a year.
     val decades = remember(songs) {
         songs.filter { it.year in 1900..2100 }.groupBy { it.year / 10 * 10 }.toSortedMap().map { it.key to it.value }
@@ -399,41 +401,6 @@ fun HomeScreen(
             }
             item { RecentsGrid(recent.take(20), state.current?.id, onMore) { list, i -> vm.play(list, i) } }
         }
-        if (topSongs.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.fav_songs)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(topSongs.size) { i ->
-                        val song = topSongs[i]
-                        val active = state.current?.id == song.id
-                        Column(Modifier.cascade().width(136.dp).clip(RoundedCornerShape(16.dp)).clickable { vm.play(topSongs, i) }) {
-                            Artwork(song.albumId, song.album, Modifier.size(136.dp), RoundedCornerShape(16.dp))
-                            Spacer(Modifier.height(6.dp))
-                            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                            Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-        if (topArtists.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.your_artists)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(topArtists.size) { i ->
-                        val artist = topArtists[i]
-                        Column(
-                            modifier = Modifier.cascade().width(76.dp).clip(RoundedCornerShape(14.dp)).clickable { onArtist(artist.name) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            ArtistAvatar(artist.name, settings.artistPhotos, Modifier.size(72.dp))
-                            Spacer(Modifier.height(6.dp))
-                            Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-        }
         // ---- Mixes of the day, the week and the month: a card opens the list, the round button plays it.
         if (mixes.any { it.second.isNotEmpty() }) {
             item { SectionHeader(stringResource(R.string.your_mixes)) }
@@ -441,37 +408,69 @@ fun HomeScreen(
                 // One mix at a time, full width, swiped page by page; dots show where you are.
                 val pages = buildList {
                     addAll(mixes.filter { it.second.isNotEmpty() })
+                    if (rediscoverMix.isNotEmpty()) add(REDISCOVER_KEY to rediscoverMix)
+                    // Newest decades first.
+                    if (decades.size > 1) decades.reversed().forEach { (decade, list) -> add(ERA_PREFIX + decade to list) }
                 }
                 val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+                val pagerScope = rememberCoroutineScope()
                 Column(Modifier.cascade()) {
+                    // Small filters: one touch goes straight to that card.
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(pages.size) { i ->
+                            val key = pages[i].first
+                            val on = pager.currentPage == i
+                            Text(
+                                text = when {
+                                    key == MIX_DAY -> stringResource(R.string.chip_day)
+                                    key == MIX_WEEK -> stringResource(R.string.chip_week)
+                                    key == MIX_MONTH -> stringResource(R.string.chip_month)
+                                    key == REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
+                                    key.startsWith(ERA_PREFIX) -> stringResource(R.string.era_label, (key.removePrefix(ERA_PREFIX).toIntOrNull() ?: 0) % 100)
+                                    else -> ""
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (on) MaterialTheme.colorScheme.selection else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { pagerScope.launch { pager.animateScrollToPage(i) } }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                     androidx.compose.foundation.pager.HorizontalPager(
                         state = pager,
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         pageSpacing = 12.dp,
                     ) { page ->
                         val (key, mix) = pages[page]
-                        val colors = when (key) {
-                            MIX_DJ -> listOf(Color(0xFF050505), Color(0xFF1F1147), Color(0xFF7C3AED))
-                            MIX_WEEK -> listOf(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF0EA5E9))
-                            MIX_MONTH -> listOf(Color(0xFF431407), Color(0xFFC2410C), Color(0xFFF59E0B))
+                        val era = if (key.startsWith(ERA_PREFIX)) key.removePrefix(ERA_PREFIX).toIntOrNull() else null
+                        val colors = when {
+                            era != null -> eraColors[(era / 10) % eraColors.size].let { listOf(lerp(it, Color.Black, 0.55f), it, lerp(it, Color.White, 0.15f)) }
+                            key == REDISCOVER_KEY -> listOf(Color(0xFF052E16), Color(0xFF15803D), Color(0xFF84CC16))
+                            key == MIX_WEEK -> listOf(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF0EA5E9))
+                            key == MIX_MONTH -> listOf(Color(0xFF431407), Color(0xFFC2410C), Color(0xFFF59E0B))
                             else -> listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFFDB2777))
                         }
-                        val title = stringResource(
-                            when (key) {
-                                MIX_DJ -> R.string.dj_title
-                                MIX_WEEK -> R.string.weekly_mix
-                                MIX_MONTH -> R.string.monthly_mix
-                                else -> R.string.daily_mix
-                            }
-                        )
-                        val eyebrow = stringResource(
-                            when (key) {
-                                MIX_DJ -> R.string.mix_eyebrow_dj
-                                MIX_WEEK -> R.string.mix_eyebrow_week
-                                MIX_MONTH -> R.string.mix_eyebrow_month
-                                else -> R.string.mix_eyebrow_day
-                            }
-                        )
+                        val title = when {
+                            era != null -> stringResource(R.string.era_label, era % 100)
+                            key == REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
+                            key == MIX_WEEK -> stringResource(R.string.weekly_mix)
+                            key == MIX_MONTH -> stringResource(R.string.monthly_mix)
+                            else -> stringResource(R.string.daily_mix)
+                        }
+                        val eyebrow = when {
+                            era != null -> stringResource(R.string.mix_eyebrow_era)
+                            key == REDISCOVER_KEY -> stringResource(R.string.mix_eyebrow_rediscover)
+                            key == MIX_WEEK -> stringResource(R.string.mix_eyebrow_week)
+                            key == MIX_MONTH -> stringResource(R.string.mix_eyebrow_month)
+                            else -> stringResource(R.string.mix_eyebrow_day)
+                        }
                         val minutes = mix.sumOf { it.duration } / 60_000
                         val length = if (minutes >= 60) "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}" else "$minutes min"
                         Box(
@@ -562,63 +561,9 @@ fun HomeScreen(
                 }
             }
         }
-        // ---- This month's listening: minutes, listener type, top artist and song.
+        // ---- This month's listening, in one line; the full story is in Replay.
         item { SectionHeader(stringResource(R.string.listen_section)) }
-        item { ListeningCard(vm, settings.artistPhotos, onArtist, onReplay) }
-        // ---- Songs you have never (or hardly) played.
-        if (rediscover.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.rediscover)) }
-            items(rediscover.size) { i ->
-                val song = rediscover[i]
-                SongRow(song, active = state.current?.id == song.id) { vm.play(rediscover, i) }
-            }
-        }
-        // ---- One tap per decade.
-        if (decades.size > 1) {
-            item { SectionHeader(stringResource(R.string.by_era)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(decades.size) { i ->
-                        val (decade, list) = decades[i]
-                        val tint = eraColors[i % eraColors.size]
-                        Column(
-                            modifier = Modifier
-                                .cascade()
-                                .width(128.dp)
-                                .height(84.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.linearGradient(listOf(tint, lerp(tint, Color.Black, 0.45f))))
-                                .clickable { onStack(ERA_PREFIX + decade) }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(stringResource(R.string.era_label, decade % 100), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                            Text(pluralStringResource(R.plurals.songs_count, list.size, list.size), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-        // ---- A few numbers about the library and listening.
-        item { SectionHeader(stringResource(R.string.in_numbers)) }
-        item {
-            val hours = songs.sumOf { it.duration } / 3_600_000.0
-            val plays = settings.playCounts.values.sum()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(
-                    String.format(java.util.Locale.getDefault(), "%.1f h", hours) to stringResource(R.string.stat_hours),
-                    plays.toString() to stringResource(R.string.stat_plays),
-                    settings.favorites.size.toString() to stringResource(R.string.stat_favorites),
-                ).forEach { (value, label) ->
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(14.dp),
-                    ) {
-                        Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                    }
-                }
-            }
-        }
+        item { ListeningStrip(onReplay) }
         // ---- Shuffle everything.
         item {
             Button(

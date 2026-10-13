@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
@@ -181,6 +182,55 @@ private fun TopTile(label: String, title: String, minutes: Long, modifier: Modif
             Text(label.uppercase(), color = white.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, maxLines = 1)
             Text(title, color = white, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.listen_min, minutes.toInt()), color = white.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+/** The compact version for the home screen: minutes, listener type and a way into Replay. */
+@Composable
+fun ListeningStrip(onReplay: () -> Unit) {
+    val context = LocalContext.current
+    val version by ListeningStats.version.collectAsStateWithLifecycle()
+    val month = remember(version) { ListeningStats.month(context) }
+    val type = listenerType(month)
+    val minutes = month.ms / 60_000
+    val white = Color.White
+    Row(
+        Modifier
+            .padding(horizontal = 20.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF2E1A7A), Color(0xFF9B2C7A), Color(0xFFE5793A))))
+            .clickable(onClick = onReplay)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.listen_title, monthName(0)).uppercase(),
+                color = white.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1,
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(NumberFormat.getIntegerInstance().format(minutes), color = white, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 38.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(pluralStringResource(R.plurals.listen_minutes, minutes.toInt()), color = white.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.clip(CircleShape).background(white.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(type.icon, contentDescription = null, tint = white, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(type.name), color = white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(white.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = white)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Replay ›", color = white.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

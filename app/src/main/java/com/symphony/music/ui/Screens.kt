@@ -125,6 +125,17 @@ const val MIX_WEEK = "__mix_week__"
 const val MIX_MONTH = "__mix_month__"
 val MIX_KEYS = listOf(MIX_DAY, MIX_WEEK, MIX_MONTH)
 const val MIX_DJ = "__mix_dj__"
+const val REDISCOVER_KEY = "__rediscover__"
+
+/** 25 songs never or hardly played, the same all week. */
+fun buildRediscover(all: List<Song>, counts: Map<Long, Int>): List<Song> {
+    if (all.isEmpty()) return emptyList()
+    val cal = java.util.Calendar.getInstance()
+    val r = java.util.Random((cal.get(java.util.Calendar.YEAR) * 100L + cal.get(java.util.Calendar.WEEK_OF_YEAR)) * 4099)
+    return all.filter { (counts[it.id] ?: 0) == 0 }
+        .ifEmpty { all.sortedBy { counts[it.id] ?: 0 }.take(80) }
+        .shuffled(r).take(25)
+}
 
 /**
  * Today's DJ set: about 24 songs, ordered like a DJ builds a set: it starts calm, climbs to the most
@@ -908,10 +919,11 @@ fun PlaylistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onMore
     val isFavorites = name == FAVORITES_KEY
     // Lists the app builds by itself; nothing can be removed from them by hand.
     val era = if (name.startsWith(ERA_PREFIX)) name.removePrefix(ERA_PREFIX).toIntOrNull() else null
-    val smart = name == RECENT_KEY || name == ADDED_KEY || name == MOST_KEY || era != null || name in MIX_KEYS || name == MIX_DJ
+    val smart = name == RECENT_KEY || name == ADDED_KEY || name == MOST_KEY || era != null || name in MIX_KEYS || name == MIX_DJ || name == REDISCOVER_KEY
     val grooves by com.symphony.music.playback.SongAnalysis.version.collectAsStateWithLifecycle()
     val songs = remember(name, settings, allSongs, if (name == MIX_DJ) grooves else 0) {
         if (name == MIX_DJ) buildDjSet(allSongs, vm.songsFor(settings.favorites), vm.songsFor(mostPlayedIds(settings.playCounts)))
+        else if (name == REDISCOVER_KEY) buildRediscover(allSongs, settings.playCounts)
         else if (name in MIX_KEYS) buildMix(name, allSongs, vm.songsFor(settings.favorites), vm.songsFor(mostPlayedIds(settings.playCounts)), settings.playCounts)
         else if (era != null) allSongs.filter { it.year in 1900..2100 && it.year / 10 * 10 == era }.sortedWith(compareBy({ it.year }, { it.title.lowercase() }))
         else when (name) {
@@ -924,6 +936,7 @@ fun PlaylistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onMore
     }
     val title = if (era != null) stringResource(R.string.era_label, era % 100) else when (name) {
         MIX_DJ -> stringResource(R.string.dj_title)
+        REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
         MIX_DAY -> stringResource(R.string.daily_mix)
         MIX_WEEK -> stringResource(R.string.weekly_mix)
         MIX_MONTH -> stringResource(R.string.monthly_mix)

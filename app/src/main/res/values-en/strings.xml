@@ -582,4 +582,10 @@
     <string name="export_data_desc">Favourites, playlists, settings and stats in a JSON file</string>
     <string name="import_data">Import a backup</string>
     <string name="import_data_desc">Replaces the current data with a file\'s</string>
+    <string name="chip_day">Day</string>
+    <string name="chip_week">Week</string>
+    <string name="chip_month">Month</string>
+    <string name="rediscover_mix">Rediscover</string>
+    <string name="mix_eyebrow_rediscover">FORGOTTEN · THIS WEEK</string>
+    <string name="mix_eyebrow_era">BACK IN TIME</string>
 </resources>
