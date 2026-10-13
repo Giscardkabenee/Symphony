@@ -13,13 +13,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.symphony.music.R
 
-/** Google Sans Flex, the Pixel system typeface, released under the SIL Open Font License (latin set; other letters fall back to the system font). */
+/** SF Pro Display (user-supplied, private build). */
 val AppFont = FontFamily(
-    Font(R.font.google_sans_flex_regular, FontWeight.Normal),
-    Font(R.font.google_sans_flex_medium, FontWeight.Medium),
-    Font(R.font.google_sans_flex_semibold, FontWeight.SemiBold),
-    Font(R.font.google_sans_flex_bold, FontWeight.Bold),
-    Font(R.font.google_sans_flex_extrabold, FontWeight.ExtraBold),
+    Font(R.font.sf_pro_display_regular, FontWeight.Normal),
+    Font(R.font.sf_pro_display_medium, FontWeight.Medium),
+    Font(R.font.sf_pro_display_semibold, FontWeight.SemiBold),
+    Font(R.font.sf_pro_display_bold, FontWeight.Bold),
+    Font(R.font.sf_pro_display_heavy, FontWeight.ExtraBold),
 )
 
 private val base = Typography()
