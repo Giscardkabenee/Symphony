@@ -62,6 +62,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs.asStateFlow()
 
+    /** Every folder holding songs, with how many, excluded ones included. */
+    private val _folders = MutableStateFlow<List<Pair<String, Int>>>(emptyList())
+    val folders: StateFlow<List<Pair<String, Int>>> = _folders.asStateFlow()
+
+    /** True while a pull-to-refresh is reloading the library. */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
@@ -139,8 +147,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** Reloads the library from the phone's media store. */
     fun refresh() {
         viewModelScope.launch {
-            val filter = prefs.flow.first().filterShort
-            val list = MusicRepository.loadSongs(getApplication(), filter)
+            val current = prefs.flow.first()
+            val all = MusicRepository.loadSongs(getApplication(), current.filterShort)
+            _folders.value = all.groupingBy { it.path.substringBeforeLast('/', "") }.eachCount()
+                .entries.sortedBy { it.key.lowercase() }.map { it.key to it.value }
+            val excluded = current.excludedFolders
+            val list = if (excluded.isEmpty()) all else all.filter { it.path.substringBeforeLast('/', "") !in excluded }
+            _refreshing.value = false
             val before = _songs.value.map { it.id }.toHashSet()
             val wasLoaded = _loaded.value
             byId = list.associateBy { it.id }
@@ -391,6 +404,54 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setHeadphone(profile: com.symphony.music.data.HeadphoneProfile?) { viewModelScope.launch { prefs.setHeadphone(profile) } }
     fun setUserName(value: String) { viewModelScope.launch { prefs.setUserName(value) } }
     fun setEffect(name: String, value: Int) { viewModelScope.launch { prefs.setInt(name, value) } }
+    /** Pull to refresh: reloads the library at once. */
+    fun pullRefresh() {
+        _refreshing.value = true
+        refresh()
+    }
+
+    fun setFolderExcluded(folder: String, excluded: Boolean) {
+        viewModelScope.launch {
+            prefs.setFolderExcluded(folder, excluded)
+            refresh()
+        }
+    }
+
+    /** Writes favourites, playlists, settings and listening history to the file the user picked. */
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val ok = runCatching {
+                val json = org.json.JSONObject()
+                    .put("app", "Symphony").put("format", 1).put("created", System.currentTimeMillis())
+                    .put("settings", prefs.exportAll())
+                    .put("listening", com.symphony.music.data.ListeningStats.exportAll(app))
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toString(1).toByteArray()) }
+                }
+            }.isSuccess
+            android.widget.Toast.makeText(app, if (ok) R.string.backup_saved else R.string.backup_failed, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Restores a backup written by [exportBackup]. */
+    fun importBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val ok = runCatching {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                val json = org.json.JSONObject(text)
+                require(json.optString("app") == "Symphony")
+                json.optJSONObject("settings")?.let { prefs.importAll(it) }
+                json.optJSONObject("listening")?.let { com.symphony.music.data.ListeningStats.importAll(app, it) }
+            }.isSuccess
+            if (ok) refresh()
+            android.widget.Toast.makeText(app, if (ok) R.string.backup_restored else R.string.backup_bad, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun setFlag(name: String, value: Boolean) {
         viewModelScope.launch {
             prefs.setFlag(name, value)

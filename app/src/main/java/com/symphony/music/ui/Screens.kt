@@ -1,5 +1,9 @@
 package com.symphony.music.ui
 
+import androidx.activity.result.contract.ActivityResultContracts
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +66,13 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -988,7 +999,7 @@ fun PlaylistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onMore
 // ---------------------------------------------------------------- Settings
 
 @Composable
-fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: PlayerViewModel, onReplay: () -> Unit = {}, onBack: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var equalizer by remember { mutableStateOf(false) }
     if (equalizer) EqualizerSheet(vm) { equalizer = false }
@@ -1001,6 +1012,19 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
     if (audioPath && nowSong != null) AudioPathSheet(nowSong, settings) { audioPath = false }
     // Every row carries the words it can be found by; the search keeps the matching rows only.
     var query by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var folderPicker by remember { mutableStateOf(false) }
+    if (folderPicker) FolderDialog(vm) { folderPicker = false }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { vm.exportBackup(it) } }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
+    var confirmImport by remember { mutableStateOf(false) }
+    if (confirmImport) AlertDialog(
+        onDismissRequest = { confirmImport = false },
+        title = { Text(stringResource(R.string.import_title)) },
+        text = { Text(stringResource(R.string.import_warning)) },
+        confirmButton = { TextButton(onClick = { confirmImport = false; importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }) { Text(stringResource(R.string.import_choose)) } },
+        dismissButton = { TextButton(onClick = { confirmImport = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     val sections = listOf(
         stringResource(R.string.sound) to listOf(
             SettingRow(stringResource(R.string.output_precision) + " 16-bit 32-bit float PCM") {
@@ -1170,6 +1194,8 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             },
             switchRow(Icons.Rounded.AutoAwesome, R.string.liquid_glass, R.string.liquid_glass_desc, settings.liquidGlass, "flou blur") { vm.setLiquidGlass(it) },
             switchRow(Icons.Rounded.Animation, R.string.reduce_motion, R.string.reduce_motion_desc, settings.reduceMotion) { vm.setFlag(Flags.REDUCE_MOTION, it) },
+            switchRow(Icons.Rounded.Speed, R.string.high_refresh, R.string.high_refresh_desc, settings.highRefresh, "120 Hz fluidité") { vm.setFlag(Flags.HIGH_REFRESH, it) },
+            SettingRow(stringResource(R.string.app_language) + " français english langue") { LanguageRow() },
             switchRow(Icons.Rounded.Fullscreen, R.string.full_cover, R.string.full_cover_desc, settings.fullCover) { vm.setFullCover(it) },
             if (settings.fullCover) switchRow(Icons.Rounded.Crop, R.string.cover_bleed, R.string.cover_bleed_desc, settings.coverBleed) { vm.setFlag(Flags.COVER_BLEED, it) } else null,
             switchRow(Icons.Rounded.Lyrics, R.string.synced_lyrics, R.string.synced_lyrics_desc, settings.syncedLyrics) { vm.setSyncedLyrics(it) },
@@ -1180,7 +1206,33 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             switchRow(Icons.Rounded.Label, R.string.hide_labels, R.string.hide_labels_desc, settings.hideLabels) { vm.setFlag(Flags.HIDE_LABELS, it) },
         ),
         stringResource(R.string.local_music) to listOf(
+            SettingRow(stringResource(R.string.music_folders) + " " + stringResource(R.string.music_folders_desc)) {
+                LinkRow(Icons.Rounded.Folder, stringResource(R.string.music_folders), stringResource(R.string.music_folders_desc)) { folderPicker = true }
+            },
             switchRow(Icons.Rounded.FilterAlt, R.string.filter_short, R.string.filter_short_desc, settings.filterShort) { vm.setFlag(Flags.FILTER_SHORT, it) },
+        ),
+        stringResource(R.string.storage) to listOf(
+            SettingRow(stringResource(R.string.clear_cache) + " " + stringResource(R.string.clear_cache_desc)) {
+                val done = stringResource(R.string.cache_cleared)
+                LinkRow(Icons.Rounded.DeleteSweep, stringResource(R.string.clear_cache), stringResource(R.string.clear_cache_desc)) {
+                    clearImageCache(context)
+                    android.widget.Toast.makeText(context, done, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        ),
+        stringResource(R.string.your_data) to listOf(
+            SettingRow("Replay " + stringResource(R.string.replay_desc)) {
+                LinkRow(Icons.Rounded.BarChart, "Replay", stringResource(R.string.replay_desc), onReplay)
+            },
+            SettingRow(stringResource(R.string.export_data) + " " + stringResource(R.string.export_data_desc) + " sauvegarde backup") {
+                LinkRow(Icons.Rounded.Upload, stringResource(R.string.export_data), stringResource(R.string.export_data_desc)) {
+                    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                    exportLauncher.launch("symphony-sauvegarde-$day.json")
+                }
+            },
+            SettingRow(stringResource(R.string.import_data) + " " + stringResource(R.string.import_data_desc) + " restaurer restore") {
+                LinkRow(Icons.Rounded.Download, stringResource(R.string.import_data), stringResource(R.string.import_data_desc)) { confirmImport = true }
+            },
         ),
         stringResource(R.string.app_section) to listOf(
             SettingRow(stringResource(R.string.update) + " version") {
@@ -1274,6 +1326,92 @@ fun SettingsScreen(vm: PlayerViewModel, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** A row that opens something: icon, title, description and a chevron. */
+@Composable
+private fun LinkRow(icon: ImageVector, title: String, description: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Language of the app, apart from the phone's (Android 13+). */
+@Composable
+private fun LanguageRow() {
+    val context = LocalContext.current
+    Column(Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Language, contentDescription = null)
+            Spacer(Modifier.width(16.dp))
+            Text(stringResource(R.string.app_language), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (Build.VERSION.SDK_INT < 33) {
+            Text(stringResource(R.string.app_language_old), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        val manager = context.getSystemService(android.app.LocaleManager::class.java)
+        val current = remember { manager.applicationLocales.toLanguageTags().substringBefore('-') }
+        val options = listOf("" to R.string.theme_system, "fr" to R.string.lang_fr, "en" to R.string.lang_en)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (tag, label) ->
+                SegmentedButton(
+                    selected = current == tag,
+                    onClick = {
+                        manager.applicationLocales = if (tag.isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tag)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                ) { Text(stringResource(label)) }
+            }
+        }
+    }
+}
+
+/** Folders that hold songs; unticked ones are left out of the library. */
+@Composable
+private fun FolderDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.music_folders)) },
+        text = {
+            LazyColumn {
+                items(folders.size) { i ->
+                    val (path, count) = folders[i]
+                    val included = path !in settings.excludedFolders
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setFolderExcluded(path, included) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = included, onCheckedChange = { vm.setFolderExcluded(path, !it) })
+                        Column(Modifier.weight(1f)) {
+                            Text(path.substringAfterLast('/').ifEmpty { "/" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(path.removePrefix("/storage/emulated/0") + " · " + pluralStringResource(R.plurals.songs_count, count, count), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
+}
+
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+private fun clearImageCache(context: android.content.Context) {
+    val loader = coil.Coil.imageLoader(context)
+    loader.memoryCache?.clear()
+    loader.diskCache?.clear()
 }
 
 /** One row of the settings and the words it can be searched by. */

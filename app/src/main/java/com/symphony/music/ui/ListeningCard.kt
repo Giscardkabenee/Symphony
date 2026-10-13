@@ -80,7 +80,7 @@ private fun monthName(offset: Int): String {
  * the phone. In the spirit of the yearly recaps of the streaming apps, but every month.
  */
 @Composable
-fun ListeningCard(vm: PlayerViewModel, photos: Boolean, onArtist: (String) -> Unit) {
+fun ListeningCard(vm: PlayerViewModel, photos: Boolean, onArtist: (String) -> Unit, onReplay: () -> Unit = {}) {
     val context = LocalContext.current
     val version by ListeningStats.version.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
@@ -99,6 +99,7 @@ fun ListeningCard(vm: PlayerViewModel, photos: Boolean, onArtist: (String) -> Un
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF2E1A7A), Color(0xFF9B2C7A), Color(0xFFE5793A))))
+            .clickable(onClick = onReplay)
             .padding(20.dp),
     ) {
         Text(

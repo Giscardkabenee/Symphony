@@ -282,6 +282,7 @@ fun HomeScreen(
     onAlbum: (Long) -> Unit,
     onArtist: (String) -> Unit,
     onMore: (Song) -> Unit = {},
+    onReplay: () -> Unit = {},
 ) {
     val songs by vm.songs.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
@@ -563,7 +564,7 @@ fun HomeScreen(
         }
         // ---- This month's listening: minutes, listener type, top artist and song.
         item { SectionHeader(stringResource(R.string.listen_section)) }
-        item { ListeningCard(vm, settings.artistPhotos, onArtist) }
+        item { ListeningCard(vm, settings.artistPhotos, onArtist, onReplay) }
         // ---- Songs you have never (or hardly) played.
         if (rediscover.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.rediscover)) }
@@ -815,6 +816,7 @@ private fun ListControls(grid: Boolean, onGrid: (Boolean) -> Unit, sort: Int, on
 }
 
 /** Everything stored on the phone: songs, albums, artists and playlists behind four pills, sortable, as a grid or a list. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MusicScreen(
     vm: PlayerViewModel,
@@ -942,7 +944,13 @@ fun MusicScreen(
                     }
                 }
             }
-            tab == 0 -> LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = BarSpace)) {
+            tab == 0 -> androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+              isRefreshing = vm.refreshing.collectAsStateWithLifecycle().value,
+              onRefresh = { vm.pullRefresh() },
+              modifier = Modifier.fillMaxSize(),
+            ) {
+              val songsList = androidx.compose.foundation.lazy.rememberLazyListState()
+              LazyColumn(state = songsList, contentPadding = PaddingValues(top = 6.dp, bottom = BarSpace)) {
                 item {
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         PlayButtons({ vm.play(sortedSongs, 0) }, { vm.play(sortedSongs, 0, shuffle = true) })
@@ -954,6 +962,11 @@ fun MusicScreen(
                         SongRow(song, active = state.current?.id == song.id, onMore = { onMore(song) }) { vm.play(sortedSongs, i) }
                     }
                 }
+              }
+              // Handle on the right edge to fly through a long library.
+              FastScroller(songsList, sortedSongs.size + 1, BarSpace) { i ->
+                  sortedSongs.getOrNull((i - 1).coerceAtLeast(0))?.title?.trim()?.firstOrNull()?.uppercase() ?: ""
+              }
             }
             // ---- Albums
             tab == 1 && grid -> LazyVerticalGrid(

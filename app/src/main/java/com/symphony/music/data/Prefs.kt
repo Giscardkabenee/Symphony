@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,6 +37,7 @@ object Flags {
     const val BIT_PERFECT = "bit_perfect"
     const val NORMALIZE = "normalize_volume"
     const val REDUCE_MOTION = "reduce_motion"
+    const val HIGH_REFRESH = "high_refresh"
 }
 
 /** Number of bands the equalizer screen offers. */
@@ -89,6 +91,10 @@ data class AppSettings(
     val normalize: Boolean = false,
     /** Pages appear at once, without the cascade and slides. */
     val reduceMotion: Boolean = false,
+    /** Asks the screen for its highest refresh rate. */
+    val highRefresh: Boolean = false,
+    /** Folders whose songs are left out of the library. */
+    val excludedFolders: Set<String> = emptySet(),
 )
 
 class Prefs(context: Context) {
@@ -133,6 +139,8 @@ class Prefs(context: Context) {
             bitPerfect = p[booleanPreferencesKey(Flags.BIT_PERFECT)] ?: false,
             normalize = p[booleanPreferencesKey(Flags.NORMALIZE)] ?: false,
             reduceMotion = p[booleanPreferencesKey(Flags.REDUCE_MOTION)] ?: false,
+            highRefresh = p[booleanPreferencesKey(Flags.HIGH_REFRESH)] ?: false,
+            excludedFolders = p[EXCLUDED] ?: emptySet(),
         )
     }
 
@@ -156,6 +164,53 @@ class Prefs(context: Context) {
     suspend fun setInt(name: String, value: Int) { store.edit { it[intPreferencesKey(name)] = value } }
 
     suspend fun setFlag(name: String, value: Boolean) { store.edit { it[booleanPreferencesKey(name)] = value } }
+
+    suspend fun setFolderExcluded(folder: String, excluded: Boolean) {
+        store.edit { p ->
+            val now = p[EXCLUDED] ?: emptySet()
+            p[EXCLUDED] = if (excluded) now + folder else now - folder
+        }
+    }
+
+    /** Every setting, favourite, playlist and count, for the backup file. */
+    suspend fun exportAll(): JSONObject {
+        val out = JSONObject()
+        store.data.first().asMap().forEach { (key, value) ->
+            val entry = JSONObject()
+            when (value) {
+                is Boolean -> entry.put("t", "b").put("v", value)
+                is Int -> entry.put("t", "i").put("v", value)
+                is Long -> entry.put("t", "l").put("v", value)
+                is Float -> entry.put("t", "f").put("v", value.toDouble())
+                is String -> entry.put("t", "s").put("v", value)
+                is Set<*> -> entry.put("t", "ss").put("v", JSONArray(value.map { it.toString() }))
+                else -> return@forEach
+            }
+            out.put(key.name, entry)
+        }
+        return out
+    }
+
+    /** Puts back what [exportAll] wrote, replacing the current settings. */
+    suspend fun importAll(json: JSONObject) {
+        store.edit { p ->
+            p.clear()
+            json.keys().forEach { name ->
+                val e = json.optJSONObject(name) ?: return@forEach
+                when (e.optString("t")) {
+                    "b" -> p[booleanPreferencesKey(name)] = e.optBoolean("v")
+                    "i" -> p[intPreferencesKey(name)] = e.optInt("v")
+                    "l" -> p[androidx.datastore.preferences.core.longPreferencesKey(name)] = e.optLong("v")
+                    "f" -> p[androidx.datastore.preferences.core.floatPreferencesKey(name)] = e.optDouble("v").toFloat()
+                    "s" -> p[stringPreferencesKey(name)] = e.optString("v")
+                    "ss" -> {
+                        val a = e.optJSONArray("v") ?: JSONArray()
+                        p[androidx.datastore.preferences.core.stringSetPreferencesKey(name)] = (0 until a.length()).map { a.getString(it) }.toSet()
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun toggleFavorite(id: Long) {
         store.edit { p ->
@@ -211,6 +266,7 @@ class Prefs(context: Context) {
         val RECENTS = stringPreferencesKey("recents")
         val PLAY_COUNTS = stringPreferencesKey("play_counts")
         val PLAYLISTS = stringPreferencesKey("playlists")
+        val EXCLUDED = androidx.datastore.preferences.core.stringSetPreferencesKey("excluded_folders")
 
         fun decodeIds(raw: String?): List<Long> =
             raw?.split(',')?.mapNotNull { it.trim().toLongOrNull() } ?: emptyList()

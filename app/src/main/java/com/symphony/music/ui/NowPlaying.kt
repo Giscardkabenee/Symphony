@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
@@ -884,15 +885,15 @@ private fun Controls(
                 modifier = Modifier.fillMaxWidth().clickable { onMode(MODE_LYRICS) }.padding(top = 16.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Soft, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (lyricLine.isNullOrBlank()) invite else "$lyricLine • $invite",
+                    text = if (lyricLine.isNullOrBlank()) invite else lyricLine,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
             }
         } else {
             Spacer(Modifier.height(8.dp))
@@ -1011,15 +1012,8 @@ private fun Controls(
                 label = stringResource(R.string.favorite),
                 active = favorite,
             ) { vm.toggleFavorite(song.id) }
-            // Lyrics on and off, as in Apple Music.
-            ToggleIcon(Icons.Rounded.Lyrics, stringResource(R.string.lyrics), mode == MODE_LYRICS) { onMode(MODE_LYRICS) }
-            ToggleIcon(Icons.Rounded.QueueMusic, stringResource(R.string.queue), mode == MODE_QUEUE) { onMode(MODE_QUEUE) }
-            // Sleep timer: lit while it runs.
-            val sleepLeft = rememberSleepLeft()
-            val sleepEnd by com.symphony.music.playback.SleepTimer.endOfTrack.collectAsState()
-            var sleepOpen by remember { mutableStateOf(false) }
-            ToggleIcon(Icons.Rounded.Bedtime, stringResource(R.string.sleep_timer), sleepLeft > 0L || sleepEnd) { sleepOpen = true }
-            if (sleepOpen) SleepSheet { sleepOpen = false }
+            // Queue; lyrics open from the line under the title, the sleep timer from the ⋯ menu.
+            ToggleIcon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue), mode == MODE_QUEUE) { onMode(MODE_QUEUE) }
         }
     }
 }

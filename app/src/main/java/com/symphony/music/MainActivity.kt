@@ -68,6 +68,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -137,6 +138,22 @@ fun SymphonyApp(vm: PlayerViewModel = viewModel()) {
             ) {
                 notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+    }
+
+    // "High performance": the screen's fastest refresh rate for the app's window.
+    LaunchedEffect(settings.highRefresh) {
+        val activity = context as? android.app.Activity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT < 30) return@LaunchedEffect
+        runCatching {
+            val display = activity.display ?: return@LaunchedEffect
+            val mode = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            val attrs = activity.window.attributes
+            attrs.preferredDisplayModeId = if (settings.highRefresh && best != null) best.modeId else 0
+            activity.window.attributes = attrs
         }
     }
 
@@ -295,10 +312,11 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
                 else slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(200))
             },
         ) {
-            composable("home") { Cascading { HomeScreen(vm, { nav.navigate("settings") }, openPlaylist, openAlbum, openArtist, openMenu) } }
+            composable("home") { Cascading { HomeScreen(vm, { nav.navigate("settings") }, openPlaylist, openAlbum, openArtist, openMenu, onReplay = { nav.navigate("replay") }) } }
             composable("music") { Cascading { MusicScreen(vm, openAlbum, openArtist, openPlaylist, openMenu) } }
             composable("search") { Cascading { SearchScreen(vm, openAlbum, openArtist, openMenu) } }
-            composable("settings") { SettingsScreen(vm) { nav.popBackStack() } }
+            composable("settings") { SettingsScreen(vm, onReplay = { nav.navigate("replay") }) { nav.popBackStack() } }
+            composable("replay") { com.symphony.music.ui.ReplayScreen(vm, { nav.popBackStack() }, openArtist, openAlbum) }
             composable("album/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                 Cascading { AlbumScreen(vm, e.arguments?.getLong("id") ?: 0L, { nav.popBackStack() }, openMenu) }
             }
@@ -464,7 +482,14 @@ private fun SongMenu(
     val context = LocalContext.current
     val nextLabel = stringResource(R.string.queued_next)
     val queueLabel = stringResource(R.string.queued_end)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    // 0: the menu; 1: equalizer; 2: sleep timer; 3: details. The menu closes while another sheet is up.
+    var sub by remember { mutableIntStateOf(0) }
+    when (sub) {
+        1 -> com.symphony.music.ui.EqualizerSheet(vm) { onDismiss() }
+        2 -> com.symphony.music.ui.SleepSheet { onDismiss() }
+        3 -> com.symphony.music.ui.SongDetailsDialog(song) { onDismiss() }
+    }
+    if (sub == 0) ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         com.symphony.music.ui.SongSheet(
             song = song,
             favorite = favorite,
@@ -482,6 +507,9 @@ private fun SongMenu(
             onPlaylist = { picking = true },
             onAlbum = onAlbum,
             onArtist = onArtist,
+            onEqualizer = { sub = 1 },
+            onSleep = { sub = 2 },
+            onDetails = { sub = 3 },
         )
     }
 
