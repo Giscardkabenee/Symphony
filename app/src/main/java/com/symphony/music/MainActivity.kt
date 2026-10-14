@@ -484,6 +484,15 @@ private fun SongMenu(
     val queueLabel = stringResource(R.string.queued_end)
     // 0: the menu; 1: equalizer; 2: sleep timer; 3: details. The menu closes while another sheet is up.
     var sub by remember { mutableIntStateOf(0) }
+    // Deleting goes through Android's own confirmation; the file lands in the phone's trash (30 days).
+    val trashedLabel = stringResource(R.string.delete_done)
+    val deleter = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            vm.forgetSong(song.id)
+            android.widget.Toast.makeText(context, String.format(trashedLabel, song.title), android.widget.Toast.LENGTH_SHORT).show()
+        }
+        onDismiss()
+    }
     when (sub) {
         1 -> com.symphony.music.ui.EqualizerSheet(vm) { onDismiss() }
         2 -> com.symphony.music.ui.SleepSheet { onDismiss() }
@@ -510,6 +519,23 @@ private fun SongMenu(
             onEqualizer = { sub = 1 },
             onSleep = { sub = 2 },
             onDetails = { sub = 3 },
+            onDelete = if (local) ({
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        val request = android.provider.MediaStore.createTrashRequest(context.contentResolver, listOf(song.uri), true)
+                        deleter.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+                    } else {
+                        context.contentResolver.delete(song.uri, null, null)
+                        vm.forgetSong(song.id)
+                        android.widget.Toast.makeText(context, String.format(trashedLabel, song.title), android.widget.Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }
+                }.onFailure {
+                    if (Build.VERSION.SDK_INT >= 29 && it is android.app.RecoverableSecurityException) {
+                        deleter.launch(androidx.activity.result.IntentSenderRequest.Builder(it.userAction.actionIntent.intentSender).build())
+                    }
+                }
+            }) else null,
         )
     }
 

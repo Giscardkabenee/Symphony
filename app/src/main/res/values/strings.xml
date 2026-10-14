@@ -589,4 +589,6 @@
     <string name="rediscover_mix">À redécouvrir</string>
     <string name="mix_eyebrow_rediscover">OUBLIÉS · CETTE SEMAINE</string>
     <string name="mix_eyebrow_era">VOYAGE DANS LE TEMPS</string>
+    <string name="delete_song">Supprimer le fichier</string>
+    <string name="delete_done">« %s » mis à la corbeille</string>
 </resources>

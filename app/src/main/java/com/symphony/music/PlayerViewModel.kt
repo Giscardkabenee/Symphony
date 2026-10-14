@@ -452,6 +452,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A song's file was deleted: out of the queue and the library at once. */
+    fun forgetSong(id: Long) {
+        controller?.let { c ->
+            for (i in c.mediaItemCount - 1 downTo 0) if (c.getMediaItemAt(i).mediaId == id.toString()) c.removeMediaItem(i)
+        }
+        _songs.value = _songs.value.filter { it.id != id }
+        scheduleRefresh(800)
+    }
+
     fun setFlag(name: String, value: Boolean) {
         viewModelScope.launch {
             prefs.setFlag(name, value)

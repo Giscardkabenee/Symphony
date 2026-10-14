@@ -588,4 +588,6 @@
     <string name="rediscover_mix">Rediscover</string>
     <string name="mix_eyebrow_rediscover">FORGOTTEN · THIS WEEK</string>
     <string name="mix_eyebrow_era">BACK IN TIME</string>
+    <string name="delete_song">Delete file</string>
+    <string name="delete_done">“%s” moved to trash</string>
 </resources>

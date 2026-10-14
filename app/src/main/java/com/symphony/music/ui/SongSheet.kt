@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Favorite
@@ -68,6 +69,7 @@ fun SongSheet(
     onEqualizer: () -> Unit = {},
     onSleep: () -> Unit = {},
     onDetails: () -> Unit = {},
+    onDelete: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val shareTitle = stringResource(R.string.share_file)
@@ -123,6 +125,17 @@ fun SongSheet(
                 context.startActivity(Intent.createChooser(send, shareTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: Exception) {
                 // No app can receive the file.
+            }
+        }
+        if (onDelete != null) {
+            val red = Color(0xFFE5484D)
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onDelete).padding(horizontal = 4.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Delete, contentDescription = null, tint = red, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(22.dp))
+                Text(stringResource(R.string.delete_song), fontSize = 18.sp, color = red, modifier = Modifier.weight(1f))
             }
         }
     }
