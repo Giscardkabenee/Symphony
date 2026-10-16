@@ -422,11 +422,12 @@ private fun Cover(song: Song, fullCover: Boolean, scale: Float, doubleTap: Boole
                     .height(tall)
                     .graphicsLayer {
                         val d = drift.value
-                        val zoom = 1.06f + 0.09f * d
+                        val zoom = 1.03f + 0.07f * d
                         scaleX = zoom
                         scaleY = zoom
-                        translationX = (d - 0.5f) * 22.dp.toPx()
-                        translationY = (0.5f - d) * 14.dp.toPx()
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.25f)
+                        translationX = (d - 0.5f) * 10.dp.toPx()
+                        translationY = (0.5f - d) * 6.dp.toPx()
                     },
             ) {
                 if (Build.VERSION.SDK_INT >= 31) {
@@ -453,21 +454,23 @@ private fun Cover(song: Song, fullCover: Boolean, scale: Float, doubleTap: Boole
                         RectangleShape,
                     )
                 }
+                // The sharp cover stays square, the whole picture across the width (nothing cut
+                // on the sides), melting at its foot into the blurred copy below.
                 Artwork(
                     song.albumId,
                     song.album,
                     Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {
                             drawContent()
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Black,
-                                    0.48f to Color.Black,
-                                    0.62f to Color.Black.copy(alpha = 0.6f),
-                                    0.74f to Color.Black.copy(alpha = 0.15f),
-                                    0.82f to Color.Transparent,
+                                    0.72f to Color.Black,
+                                    0.86f to Color.Black.copy(alpha = 0.45f),
+                                    1f to Color.Transparent,
                                 ),
                                 blendMode = BlendMode.DstIn,
                             )
