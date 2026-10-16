@@ -76,6 +76,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.symphony.music.PlayerViewModel
 import com.symphony.music.R
 import com.symphony.music.data.Song
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.luminance
+import com.symphony.music.data.artworkUri
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateColorAsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -235,11 +241,13 @@ private fun AnimatedHeader(titles: List<String>, lines: List<String>, showDate: 
                 Modifier
                     .shadow(3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.10f))
                     .clip(CircleShape)
-                    .background(scheme.surfaceContainerLowest)
+                    // White on a light phone; a lifted grey on a dark one, so the pill stays visible.
+                    .background(if (scheme.surface.luminance() < 0.5f) scheme.surfaceContainerHighest else scheme.surfaceContainerLowest)
                     .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f)),
             ) {
                 androidx.compose.animation.AnimatedContent(
                     targetState = lineIndex,
+                    modifier = Modifier.clipToBounds(),
                     transitionSpec = {
                         (slideInVertically(tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeIn(tween(420))) togetherWith
                             (slideOutVertically(tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it } + fadeOut(tween(300)))
@@ -261,6 +269,97 @@ private fun AnimatedHeader(titles: List<String>, lines: List<String>, showDate: 
     }
     // Content scrolling under the title fades out instead of being cut by a hard edge.
     Box(Modifier.fillMaxWidth().height(16.dp).background(Brush.verticalGradient(listOf(page, page.copy(alpha = 0f)))))
+    }
+}
+
+/**
+ * One mix as a square card. Its colours are not fixed: they come from the covers inside the mix,
+ * so they follow its mood and change as the mix changes (each day, week or month), and they drift
+ * slowly from one to the other while you look at them.
+ */
+@Composable
+private fun MixSquare(key: String, mix: List<Song>, total: Int, onOpen: () -> Unit, onPlay: () -> Unit) {
+    val context = LocalContext.current
+    val covers = remember(mix) { mix.distinctBy { it.albumId }.take(3) }
+    val era = if (key.startsWith(ERA_PREFIX)) key.removePrefix(ERA_PREFIX).toIntOrNull() else null
+    val title = when {
+        era != null -> stringResource(R.string.era_label, era % 100)
+        key == REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
+        key == MIX_WEEK -> stringResource(R.string.weekly_mix)
+        key == MIX_MONTH -> stringResource(R.string.monthly_mix)
+        else -> stringResource(R.string.daily_mix)
+    }
+    // The mood: the main colours of its first covers.
+    val fallback = colorFor(title)
+    val moods by produceState(listOf(fallback, lerp(fallback, Color.Black, 0.4f)), covers) {
+        val found = covers.mapNotNull { dominantColor(context, artworkUri(it.albumId)) }
+        if (found.isNotEmpty()) value = (found + found.first()).take(3)
+    }
+    val a by animateColorAsState(moods[0], tween(900), label = "moodA")
+    val b by animateColorAsState(moods.getOrElse(1) { moods[0] }, tween(900), label = "moodB")
+    val c by animateColorAsState(moods.getOrElse(2) { moods[0] }, tween(900), label = "moodC")
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+    val t by drift.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(9000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "t",
+    )
+    val artists = mix.map { it.artist }.distinct()
+    Column(Modifier.width(158.dp)) {
+        Box(
+            Modifier
+                .size(158.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .drawBehind {
+                    // Deepened colours of the covers, slowly moving across the card.
+                    val w = size.width
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(lerp(a, Color.Black, 0.25f), lerp(b, Color.Black, 0.35f), lerp(c, Color.Black, 0.2f)),
+                            start = androidx.compose.ui.geometry.Offset(-w * 0.3f + w * 0.6f * t, 0f),
+                            end = androidx.compose.ui.geometry.Offset(w * 1.3f - w * 0.6f * t, size.height),
+                        )
+                    )
+                }
+                .clickable(onClick = onOpen),
+        ) {
+            // Two covers laid on the card, slightly askew.
+            covers.getOrNull(1)?.let {
+                Artwork(it.albumId, it.album, Modifier.padding(start = 14.dp, top = 40.dp).size(62.dp).graphicsLayer { rotationZ = -8f }.shadow(8.dp, RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
+            }
+            covers.firstOrNull()?.let {
+                Artwork(it.albumId, it.album, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp).size(60.dp).shadow(8.dp, RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
+            }
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 17.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 56.dp, bottom = 12.dp),
+            )
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(10.dp).size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Color.White).clickable(onClick = onPlay),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(24.dp)) }
+        }
+        Spacer(Modifier.height(8.dp))
+        // The exact count: this mix's songs out of the whole library.
+        Text(
+            stringResource(R.string.mix_count, mix.size, total),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            if (artists.size > 3) stringResource(R.string.and_others, artists.take(3).joinToString(", ")) else artists.joinToString(", "),
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -411,158 +510,22 @@ fun HomeScreen(
         if (mixes.any { it.second.isNotEmpty() }) {
             item { SectionHeader(stringResource(R.string.your_mixes)) }
             item {
-                // One mix at a time, full width, swiped page by page; dots show where you are.
+                // Every mix as a square card, side by side.
                 val pages = buildList {
                     addAll(mixes.filter { it.second.isNotEmpty() })
                     if (rediscoverMix.isNotEmpty()) add(REDISCOVER_KEY to rediscoverMix)
                     // Newest decades first.
                     if (decades.size > 1) decades.reversed().forEach { (decade, list) -> add(ERA_PREFIX + decade to list) }
                 }
-                val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
-                val pagerScope = rememberCoroutineScope()
-                Column(Modifier.cascade()) {
-                    // Small filters: one touch goes straight to that card.
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(pages.size) { i ->
-                            val key = pages[i].first
-                            val on = pager.currentPage == i
-                            Text(
-                                text = when {
-                                    key == MIX_DAY -> stringResource(R.string.chip_day)
-                                    key == MIX_WEEK -> stringResource(R.string.chip_week)
-                                    key == MIX_MONTH -> stringResource(R.string.chip_month)
-                                    key == REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
-                                    key.startsWith(ERA_PREFIX) -> stringResource(R.string.era_label, (key.removePrefix(ERA_PREFIX).toIntOrNull() ?: 0) % 100)
-                                    else -> ""
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (on) MaterialTheme.colorScheme.selection else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .clickable { pagerScope.launch { pager.animateScrollToPage(i) } }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                    androidx.compose.foundation.pager.HorizontalPager(
-                        state = pager,
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        pageSpacing = 12.dp,
-                    ) { page ->
+                // Square cards side by side (Spotify "Daily Mix" style); swipe for more.
+                LazyRow(
+                    modifier = Modifier.cascade(),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(pages.size) { page ->
                         val (key, mix) = pages[page]
-                        val era = if (key.startsWith(ERA_PREFIX)) key.removePrefix(ERA_PREFIX).toIntOrNull() else null
-                        val colors = when {
-                            era != null -> eraColors[(era / 10) % eraColors.size].let { listOf(lerp(it, Color.Black, 0.55f), it, lerp(it, Color.White, 0.15f)) }
-                            key == REDISCOVER_KEY -> listOf(Color(0xFF052E16), Color(0xFF15803D), Color(0xFF84CC16))
-                            key == MIX_WEEK -> listOf(Color(0xFF042F2E), Color(0xFF0F766E), Color(0xFF0EA5E9))
-                            key == MIX_MONTH -> listOf(Color(0xFF431407), Color(0xFFC2410C), Color(0xFFF59E0B))
-                            else -> listOf(Color(0xFF1E1B4B), Color(0xFF6D28D9), Color(0xFFDB2777))
-                        }
-                        val title = when {
-                            era != null -> stringResource(R.string.era_label, era % 100)
-                            key == REDISCOVER_KEY -> stringResource(R.string.rediscover_mix)
-                            key == MIX_WEEK -> stringResource(R.string.weekly_mix)
-                            key == MIX_MONTH -> stringResource(R.string.monthly_mix)
-                            else -> stringResource(R.string.daily_mix)
-                        }
-                        val eyebrow = when {
-                            era != null -> stringResource(R.string.mix_eyebrow_era)
-                            key == REDISCOVER_KEY -> stringResource(R.string.mix_eyebrow_rediscover)
-                            key == MIX_WEEK -> stringResource(R.string.mix_eyebrow_week)
-                            key == MIX_MONTH -> stringResource(R.string.mix_eyebrow_month)
-                            else -> stringResource(R.string.mix_eyebrow_day)
-                        }
-                        val minutes = mix.sumOf { it.duration } / 60_000
-                        val length = if (minutes >= 60) "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}" else "$minutes min"
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(190.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(Brush.linearGradient(colors))
-                                .clickable { onStack(key) }
-                                .padding(16.dp),
-                        ) {
-                            Row(Modifier.fillMaxSize()) {
-                                if (key == MIX_DJ) {
-                                    Box(Modifier.size(158.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
-                                        PlayingBars(true, Color(0xFFF97316), Modifier.size(width = 80.dp, height = 70.dp))
-                                    }
-                                } else {
-                                    // Four covers as a collage.
-                                    Column(Modifier.size(158.dp).clip(RoundedCornerShape(18.dp))) {
-                                        val covers = mix.distinctBy { it.albumId }.take(4)
-                                        for (r in 0..1) Row(Modifier.weight(1f)) {
-                                            for (c in 0..1) {
-                                                val song = covers.getOrNull(r * 2 + c) ?: covers.firstOrNull()
-                                                if (song != null) Artwork(song.albumId, song.album, Modifier.weight(1f).fillMaxHeight(), RectangleShape)
-                                            }
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.width(16.dp))
-                                Column(Modifier.weight(1f).fillMaxHeight()) {
-                                    Text(eyebrow, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 23.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.height(6.dp))
-                                    val artists = mix.map { it.artist }.distinct()
-                                    Text(
-                                        text = if (key == MIX_DJ) stringResource(R.string.dj_desc)
-                                        else if (artists.size > 3) stringResource(R.string.and_others, artists.take(3).joinToString(", "))
-                                        else artists.joinToString(", "),
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        fontSize = 13.sp,
-                                        lineHeight = 17.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    Text(
-                                        pluralStringResource(R.plurals.songs_count, mix.size, mix.size) + " · " + length,
-                                        color = Color.White.copy(alpha = 0.7f),
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(end = 56.dp),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                                    .clickable { if (key == MIX_DJ) vm.playDj(mix) else vm.play(mix, 0) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                    }
-                    if (pages.size > 1) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            repeat(pages.size) { i ->
-                                val selected = pager.currentPage == i
-                                val w by animateDpAsState(if (selected) 18.dp else 6.dp, androidx.compose.animation.core.spring(dampingRatio = 0.7f), label = "dot")
-                                Box(
-                                    Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .size(width = w, height = 6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
-                                )
-                            }
-                        }
+                        MixSquare(key, mix, songs.size, onOpen = { onStack(key) }, onPlay = { vm.play(mix, 0) })
                     }
                 }
             }
