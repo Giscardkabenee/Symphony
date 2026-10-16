@@ -330,17 +330,26 @@ private fun MixSquare(key: String, mix: List<Song>, total: Int, onOpen: () -> Un
             covers.firstOrNull()?.let {
                 Artwork(it.albumId, it.album, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp).size(60.dp).shadow(8.dp, RoundedCornerShape(10.dp)), RoundedCornerShape(10.dp))
             }
+            // Never cut a word in two: if a word does not fit, the title gets a little smaller instead.
+            var titleSize by remember(title) { mutableFloatStateOf(17f) }
             Text(
                 title,
                 color = Color.White,
-                fontSize = 17.sp,
-                lineHeight = 19.sp,
+                fontSize = titleSize.sp,
+                lineHeight = (titleSize + 2f).sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 56.dp, bottom = 12.dp),
+                onTextLayout = { r ->
+                    val split = (0 until r.lineCount - 1).any { i ->
+                        val end = r.getLineEnd(i)
+                        end in 1 until title.length && title[end - 1].isLetterOrDigit() && title[end].isLetterOrDigit()
+                    }
+                    if ((split || r.hasVisualOverflow) && titleSize > 11f) titleSize -= 1f
+                },
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 54.dp, bottom = 12.dp),
             )
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(10.dp).size(38.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Color.White).clickable(onClick = onPlay),
+                Modifier.align(Alignment.BottomEnd).padding(10.dp).size(36.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Color.White).clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(24.dp)) }
         }
@@ -531,8 +540,22 @@ fun HomeScreen(
             }
         }
         // ---- This month's listening, in one line; the full story is in Replay.
-        item { SectionHeader(stringResource(R.string.listen_section)) }
-        item { ListeningStrip(onReplay) }
+        item {
+            Row(
+                Modifier.cascade().fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.listen_section), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(
+                    "Replay ›",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = onReplay).padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
+        item { Box(Modifier.cascade().clickable(onClick = onReplay)) { ListeningStrip(settings.artistPhotos) } }
         // ---- Shuffle everything.
         item {
             Button(

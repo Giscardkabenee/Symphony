@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -188,49 +189,69 @@ private fun TopTile(label: String, title: String, minutes: Long, modifier: Modif
 
 /** The compact version for the home screen: minutes, listener type and a way into Replay. */
 @Composable
-fun ListeningStrip(onReplay: () -> Unit) {
+fun ListeningStrip(photos: Boolean) {
     val context = LocalContext.current
     val version by ListeningStats.version.collectAsStateWithLifecycle()
     val month = remember(version) { ListeningStats.month(context) }
-    val type = listenerType(month)
+    val before = remember(version) { ListeningStats.month(context, -1) }
+    val today = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
     val minutes = month.ms / 60_000
-    val white = Color.White
-    Row(
-        Modifier
-            .padding(horizontal = 20.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2E1A7A), Color(0xFF9B2C7A), Color(0xFFE5793A))))
-            .clickable(onClick = onReplay)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.listen_title, monthName(0)).uppercase(),
-                color = white.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1,
-            )
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(NumberFormat.getIntegerInstance().format(minutes), color = white, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 38.sp)
-                Spacer(Modifier.width(8.dp))
-                Text(pluralStringResource(R.plurals.listen_minutes, minutes.toInt()), color = white.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.clip(CircleShape).background(white.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(type.icon, contentDescription = null, tint = white, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(type.name), color = white, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    // Compared with the same days of last month, so the start of a month is not unfair.
+    val beforeMs = before.dayMs.filterKeys { it <= today }.values.sum()
+    val trend = if (beforeMs > 0) ((month.ms - beforeMs) * 100 / beforeMs).toInt() else null
+    val lastMonth = remember { SimpleDateFormat("MMM", Locale.getDefault()).format(Calendar.getInstance().apply { add(Calendar.MONTH, -1) }.time).trimEnd('.') }
+    val topArtist = month.artists.maxByOrNull { it.value }?.key
+    val scheme = MaterialTheme.colorScheme
+    val tile = Modifier.height(122.dp).clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerHigh).padding(12.dp)
+    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Minutes this month, and how it compares.
+        Column(tile.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+            StripLabel(stringResource(R.string.listen_minutes_label))
+            Column {
+                Text(NumberFormat.getIntegerInstance().format(minutes), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 28.sp, maxLines = 1)
+                if (trend != null) {
+                    val up = trend >= 0
+                    Text(
+                        (if (up) "▲ " else "▼ ") + stringResource(R.string.listen_trend, kotlin.math.abs(trend), lastMonth),
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (up) Color(0xFF22A06B) else Color(0xFFE5484D),
+                    )
+                } else {
+                    Text(pluralStringResource(R.plurals.listen_minutes, minutes.toInt()), fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1)
+                }
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(46.dp).clip(CircleShape).background(white.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = white)
+        // The artist heard most.
+        Column(tile.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+            StripLabel(stringResource(R.string.listen_top_artist))
+            Column {
+                if (topArtist != null) {
+                    ArtistAvatar(topArtist, photos, Modifier.size(38.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(topArtist, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text("—", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text("Replay ›", color = white.copy(alpha = 0.9f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        // Days with music so far this month.
+        Column(tile.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+            StripLabel(stringResource(R.string.listen_days_label))
+            Column {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${month.days.size}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 28.sp)
+                    Text("/$today", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = scheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.1f))) {
+                    Box(Modifier.fillMaxWidth((month.days.size.toFloat() / today).coerceIn(0f, 1f)).height(5.dp).clip(CircleShape).background(Color(0xFFEC4899)))
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun StripLabel(text: String) {
+    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
