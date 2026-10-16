@@ -498,7 +498,15 @@ private fun SongMenu(
         2 -> com.symphony.music.ui.SleepSheet { onDismiss() }
         3 -> com.symphony.music.ui.SongDetailsDialog(song) { onDismiss() }
     }
-    if (sub == 0) ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    // Apple Music's sheet: no handle, square top, plain dark grey (light grey in the light theme).
+    val sheetDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    if (sub == 0) ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = if (sheetDark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color(0xFFF2F2F7),
+        shape = androidx.compose.ui.graphics.RectangleShape,
+        dragHandle = null,
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f),
+    ) {
         com.symphony.music.ui.SongSheet(
             song = song,
             favorite = favorite,
