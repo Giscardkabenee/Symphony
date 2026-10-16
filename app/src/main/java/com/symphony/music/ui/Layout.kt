@@ -760,7 +760,13 @@ private fun ListControls(grid: Boolean, onGrid: (Boolean) -> Unit, sort: Int, on
     }
 }
 
-/** Everything stored on the phone: songs, albums, artists and playlists behind four pills, sortable, as a grid or a list. */
+/** Which part of the music library is shown; set by the bottom bar. */
+object MusicTabs {
+    var tab by mutableIntStateOf(0)
+    var loaded = false
+}
+
+/** Everything stored on the phone: songs, albums, artists and playlists, one per bottom-bar tab, sortable, as a grid or a list. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MusicScreen(
@@ -778,7 +784,10 @@ fun MusicScreen(
     val context = LocalContext.current
     // Pill, order and layout are remembered between launches.
     val store = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    var tab by remember { mutableIntStateOf(store.getInt("music_tab", 0).coerceIn(0, 3)) }
+    // The tab is chosen from the bottom bar (Songs, Albums, Artists, Playlists) and remembered.
+    remember { if (!MusicTabs.loaded) { MusicTabs.tab = store.getInt("music_tab", 0).coerceIn(0, 3); MusicTabs.loaded = true }; 0 }
+    val tab = MusicTabs.tab
+    LaunchedEffect(tab) { store.edit().putInt("music_tab", tab).apply() }
     var sort by remember { mutableIntStateOf(store.getInt("music_sort", 0).coerceIn(0, 5)) }
     var grids by remember {
         mutableStateOf(List(3) { i -> store.getBoolean("music_grid_$i", i != 0) })
@@ -830,7 +839,7 @@ fun MusicScreen(
             biggest?.let { add(stringResource(R.string.music_top_artist, it.name, it.songs.size)) }
             longest?.let { add(stringResource(R.string.music_longest_album, it.title)) }
         }
-        AnimatedHeader(listOf(stringResource(R.string.tab_music)), facts) {
+        AnimatedHeader(listOf(stringResource(labels[tab])), facts) {
             // Sort and layout live up here, so the songs start higher.
             if (tab < 3) CompactControls(
                 grid = grid,
@@ -846,17 +855,8 @@ fun MusicScreen(
             )
             Spacer(Modifier.width(12.dp))
         }
-        // Four equal pills, so none is cut off at the edge.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            labels.forEachIndexed { i, label ->
-                Pill(stringResource(label), tab == i, Modifier.weight(1f).onGloballyPositioned { pillCenters[i] = it.boundsInRoot().center }) {
-                    tab = i
-                    store.edit().putInt("music_tab", i).apply()
-                }
-            }
-        }
-        // A new wave rises from the touched pill each time the tab, layout or order changes.
-        Cascading(key = Triple(tab, grid, sort), origin = pillCenters[tab]) {
+        // A new wave each time the tab, layout or order changes.
+        Cascading(key = Triple(tab, grid, sort)) {
         if (songs.isEmpty() && tab < 3) {
             EmptyState(stringResource(R.string.empty_library), stringResource(R.string.empty_library_hint))
         } else when {

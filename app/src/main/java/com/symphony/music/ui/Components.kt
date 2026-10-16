@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
@@ -503,16 +505,55 @@ fun GlassBox(
     )
 }
 
-private data class Tab(val route: String, val label: Int, val icon: ImageVector)
+/** One of the five tabs of the bottom bar: home, then the four parts of the music library. */
+private data class BarTab(val route: String, val musicTab: Int, val label: Int, val icon: ImageVector)
 
-private val tabs = listOf(
-    Tab("home", R.string.tab_home, Icons.Rounded.Home),
-    Tab("music", R.string.tab_music, Icons.Rounded.MusicNote),
+private val barTabs = listOf(
+    BarTab("home", -1, R.string.tab_home, Icons.Rounded.Home),
+    BarTab("music", 0, R.string.songs, Icons.Rounded.MusicNote),
+    BarTab("music", 1, R.string.tab_albums, Icons.Rounded.Album),
+    BarTab("music", 2, R.string.tab_artists, Icons.Rounded.Person),
+    BarTab("music", 3, R.string.playlists, Icons.Rounded.LibraryMusic),
 )
 
 /**
- * Two clean white pills: the mini-player, and the tabs with a dark marker that slides with a little
- * bounce to the chosen tab while its name unfolds.
+ * Clear "liquid glass", MusicBeat style: barely frosted, almost colourless, so what scrolls behind
+ * stays visible; a bright rim on top and a soft shadow give it its thickness.
+ */
+@Composable
+fun ClearGlass(shape: Shape, modifier: Modifier = Modifier, glass: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haze = LocalHaze.current
+    val dark = scheme.background.luminance() < 0.5f
+    val tint = if (dark) Color(0xFF16161A).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.48f)
+    val base = modifier.shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f)).clip(shape)
+    val surface = when {
+        glass && haze != null -> base.hazeEffect(state = haze) {
+            blurEnabled = true
+            blurRadius = 7.dp
+            backgroundColor = scheme.background
+            tints = listOf(HazeTint(tint))
+            noiseFactor = 0f
+        }
+        else -> base.background(if (dark) Color(0xFF1E1E23) else Color(0xFFF7F7F9))
+    }
+    val shine = Modifier.drawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        // Light caught along the top edge, as on a lens.
+        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.35f), 0.45f to Color.Transparent))
+    }
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) 0.28f else 0.9f),
+        0.5f to Color.White.copy(alpha = if (dark) 0.08f else 0.35f),
+        1f to Color.White.copy(alpha = if (dark) 0.14f else 0.6f),
+    )
+    Box(modifier = surface.then(shine).border(1.dp, rim, shape), content = content)
+}
+
+/**
+ * The bottom bar, as in MusicBeat: the mini-player on its own clear pill, then the five tabs with a
+ * soft lens that slides to the chosen one, and the search circle. While a page scrolls down it all
+ * folds onto one line: the current tab, the song with play, and search.
  */
 @Composable
 fun FloatingBar(
@@ -531,13 +572,7 @@ fun FloatingBar(
     classic: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
     val song = state.current
-    // Liquid glass, tinted by the playing cover.
-    val found by produceState<Color?>(null, song?.albumId) {
-        value = song?.let { dominantColor(context, artworkUri(it.albumId)) }
-    }
-    // Folded on one line while a page scrolls down (only when something is playing).
     val folded = collapsed && song != null
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -554,18 +589,28 @@ fun FloatingBar(
             onDragCancel = { scope.launch { shift.animateTo(0f, spring(dampingRatio = 0.6f)) } },
         ) { _, amount -> scope.launch { shift.snapTo((amount * 0.6f + shift.value).coerceIn(-220f, 220f)) } }
     }
-    val playPause: @Composable () -> Unit = {
-        IconButton(onClick = onToggle) {
-            PlayPauseMorph(state.isPlaying, 28.dp, stringResource(if (state.isPlaying) R.string.pause else R.string.play))
-        }
+    // Which tab is lit: home, or the music tab last chosen; on other pages the last one stays lit.
+    var lastActive by remember { mutableIntStateOf(0) }
+    val active = when (route) {
+        "home" -> 0
+        "music" -> 1 + MusicTabs.tab
+        else -> lastActive
     }
-    // The song: round cover, title and artist, sliding in from below when it changes.
-    val songInfo: @Composable (Modifier, Boolean) -> Unit = { mod, compact ->
+    SideEffect { lastActive = active }
+    val choose: (Int) -> Unit = { i ->
+        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        val t = barTabs[i]
+        if (t.musicTab >= 0) { MusicTabs.tab = t.musicTab; MusicTabs.loaded = true }
+        onTab(t.route)
+    }
+
+    @Composable
+    fun SongLine(compact: Boolean, mod: Modifier) {
         androidx.compose.animation.AnimatedContent(
             targetState = song,
             transitionSpec = {
-                (slideInVertically(tween(380)) { it } + fadeIn(tween(380))) togetherWith
-                    (slideOutVertically(tween(300)) { -it } + fadeOut(tween(220)))
+                (slideInVertically(tween(320)) { it / 2 } + fadeIn(tween(320))) togetherWith
+                    (slideOutVertically(tween(240)) { -it / 2 } + fadeOut(tween(200)))
             },
             contentKey = { it?.id },
             modifier = mod.graphicsLayer {
@@ -577,116 +622,132 @@ fun FloatingBar(
             if (s != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Artwork(
                     s.albumId, s.album,
-                    Modifier.size(if (compact) 40.dp else 44.dp).onGloballyPositioned { PlayerMorph.cover = it.boundsInRoot() },
-                    CircleShape,
+                    Modifier.size(if (compact) 36.dp else 42.dp).onGloballyPositioned { PlayerMorph.cover = it.boundsInRoot() },
+                    RoundedCornerShape(8.dp),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                    Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = if (compact) 15.sp else 16.sp, color = scheme.onSurface)
+                    if (!compact) Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = scheme.onSurfaceVariant)
                 }
             }
         }
     }
-    val tabItems = tabs.map { Triple(it.route, it.label, it.icon) }
-    val active = tabItems.firstOrNull { it.first == route } ?: tabItems.first()
-    val sizeSpring = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-    Column(
+
+    @Composable
+    fun PlayButton() {
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
+            PlayPauseMorph(state.isPlaying, 30.dp, stringResource(if (state.isPlaying) R.string.pause else R.string.play), tint = scheme.onSurface)
+        }
+    }
+
+    @Composable
+    fun SearchCircle(size: androidx.compose.ui.unit.Dp) {
+        ClearGlass(CircleShape, Modifier.size(size), glass) {
+            Box(Modifier.fillMaxSize().clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search), modifier = Modifier.size(26.dp), tint = scheme.onSurface)
+            }
+        }
+    }
+
+    val bounce = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.8f, stiffness = 380f)
+    androidx.compose.animation.AnimatedContent(
+        targetState = folded,
+        transitionSpec = {
+            (fadeIn(tween(220, delayMillis = 60)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) { if (targetState) it / 3 else -it / 6 }) togetherWith
+                (fadeOut(tween(140)) + slideOutVertically(tween(200)) { if (targetState) -it / 6 else it / 3 }) using
+                androidx.compose.animation.SizeTransform(clip = false) { _, _ -> bounce }
+        },
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // 1. Unfolded: the mini-player on its own glass pill above the tabs.
-        AnimatedVisibility(
-            visible = song != null && !folded,
-            enter = fadeIn(tween(220)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
-            exit = fadeOut(tween(160)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)),
-        ) {
-            GlassBox(glass = true, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(62.dp), accent = found) {
-                Row(
-                    Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { PlayerMorph.capsule = it.boundsInRoot() }
-                        .clickable(onClick = onOpenPlayer)
-                        .then(swipe)
-                        .padding(start = 9.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    songInfo(Modifier.weight(1f), false)
-                    playPause()
-                    IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, stringResource(R.string.next), Modifier.size(26.dp)) }
-                }
-            }
-        }
-        // 2. The tabs and the search circle; folded, the tabs shrink to the current one and the
-        //    mini-player slides in between.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassBox(
-                glass = true,
-                shape = CircleShape,
-                modifier = (if (folded) Modifier.size(62.dp) else Modifier.weight(1f).height(64.dp)).animateContentSize(sizeSpring),
-                accent = found,
-            ) {
-                if (folded) {
-                    Box(Modifier.fillMaxSize().clickable { onTab(active.first) }, contentAlignment = Alignment.Center) {
-                        Icon(active.third, contentDescription = stringResource(active.second), modifier = Modifier.size(26.dp))
-                    }
-                } else {
-                    Row(Modifier.fillMaxSize().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        tabItems.forEach { (r, label, icon) ->
-                            val on = r == route
-                            val fill by animateColorAsState(if (on) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent, tween(240), label = "tabFill")
-                            val tint by animateColorAsState(if (on) scheme.onSurface else scheme.onSurfaceVariant, tween(240), label = "tabTint")
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(fill)
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                        onTab(r)
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(icon, contentDescription = stringResource(label), tint = tint, modifier = Modifier.size(24.dp))
-                                if (!hideLabels) Text(stringResource(label), color = tint, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-                            }
-                        }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        label = "bar",
+    ) { isFolded ->
+        if (isFolded) {
+            // One line: current tab · song with play · search.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClearGlass(CircleShape, Modifier.size(56.dp), glass) {
+                    Box(Modifier.fillMaxSize().clickable { choose(active) }, contentAlignment = Alignment.Center) {
+                        Icon(barTabs[active].icon, contentDescription = stringResource(barTabs[active].label), modifier = Modifier.size(24.dp), tint = scheme.onSurface)
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = folded,
-                modifier = Modifier.weight(1f),
-                enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)),
-                exit = fadeOut(tween(140)) + shrinkHorizontally(tween(220)),
-            ) {
-                GlassBox(glass = true, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(62.dp), accent = found) {
+                ClearGlass(CircleShape, Modifier.weight(1f).height(56.dp), glass) {
                     Row(
                         Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { PlayerMorph.capsule = it.boundsInRoot() }
                             .clickable(onClick = onOpenPlayer)
                             .then(swipe)
-                            .padding(start = 10.dp, end = 4.dp),
+                            .padding(start = 10.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        songInfo(Modifier.weight(1f), true)
-                        playPause()
+                        SongLine(true, Modifier.weight(1f))
+                        PlayButton()
                     }
                 }
+                SearchCircle(56.dp)
             }
-            GlassBox(glass = true, shape = CircleShape, modifier = Modifier.size(if (folded) 62.dp else 64.dp), accent = found) {
-                val on = route == "search"
-                Box(
-                    Modifier.fillMaxSize().background(if (on) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent).clickable(onClick = onSearch),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search), modifier = Modifier.size(26.dp), tint = if (on) scheme.onSurface else scheme.onSurfaceVariant)
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (song != null) {
+                    ClearGlass(CircleShape, Modifier.fillMaxWidth().height(60.dp), glass) {
+                        Row(
+                            Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { PlayerMorph.capsule = it.boundsInRoot() }
+                                .clickable(onClick = onOpenPlayer)
+                                .then(swipe)
+                                .padding(start = 10.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SongLine(false, Modifier.weight(1f))
+                            PlayButton()
+                            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onNext), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.SkipNext, stringResource(R.string.next), Modifier.size(30.dp), tint = scheme.onSurface)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClearGlass(CircleShape, Modifier.weight(1f).height(64.dp), glass) {
+                        BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
+                            val slot = maxWidth / barTabs.size
+                            // The lens: a soft grey pill gliding to the chosen tab with a little overshoot.
+                            val x by animateDpAsState(slot * active, spring(dampingRatio = 0.7f, stiffness = 420f), label = "lens")
+                            Box(
+                                Modifier
+                                    .offset(x = x)
+                                    .width(slot)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(scheme.onSurface.copy(alpha = 0.09f))
+                            )
+                            Row(Modifier.fillMaxSize()) {
+                                barTabs.forEachIndexed { i, t ->
+                                    val on = i == active
+                                    val tint by animateColorAsState(if (on) scheme.onSurface else scheme.onSurface.copy(alpha = 0.62f), tween(220), label = "tabTint")
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .clickable { choose(i) },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(t.icon, contentDescription = stringResource(t.label), tint = tint, modifier = Modifier.size(23.dp))
+                                        if (!hideLabels) Text(
+                                            stringResource(t.label), color = tint, fontSize = 11.sp,
+                                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Clip,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SearchCircle(64.dp)
                 }
             }
         }
