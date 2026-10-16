@@ -10,6 +10,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -263,6 +267,7 @@ private fun QuickTile(title: String, modifier: Modifier, onClick: () -> Unit, ar
         modifier = modifier
             .cascade()
             .height(58.dp)
+            .shadow(3.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.10f))
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .clickable(onClick = onClick),
@@ -355,23 +360,18 @@ fun HomeScreen(
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White) }
                 }))
+                // The automatic lists each get an icon on a gradient square, like Favourites.
                 listOf(
-                    // "Recently played" now lives in the Recents grid below; the tile opens today's mix instead.
-                    Triple(R.string.daily_mix, MIX_DAY, mixes.firstOrNull { it.first == MIX_DAY }?.second ?: emptyList()),
-                    Triple(R.string.recently_added, ADDED_KEY, added),
-                    Triple(R.string.most_played, MOST_KEY, most),
-                ).forEach { (label, key, list) ->
-                    val first = list.firstOrNull()
-                    // Four different covers when the list has them, so the tiles don't repeat one album.
-                    val covers = list.map { it.albumId }.distinct().take(4)
+                    Triple(R.string.daily_mix, MIX_DAY, Triple(Icons.Rounded.AutoAwesome, Color(0xFFDB2777), Color(0xFFF472B6))),
+                    Triple(R.string.tile_new, ADDED_KEY, Triple(Icons.Rounded.Schedule, Color(0xFF0284C7), Color(0xFF38BDF8))),
+                    Triple(R.string.tile_top, MOST_KEY, Triple(Icons.Rounded.LocalFireDepartment, Color(0xFFEA580C), Color(0xFFFBBF24))),
+                ).forEach { (label, key, look) ->
+                    val (icon, from, to) = look
                     add(stringResource(label) to ({ onStack(key) } to @Composable {
-                        if (covers.size >= 4) Column(Modifier.fillMaxSize()) {
-                            for (r in 0..1) Row(Modifier.weight(1f)) {
-                                for (c in 0..1) Artwork(covers[r * 2 + c], label.toString(), Modifier.weight(1f).fillMaxHeight(), RectangleShape)
-                            }
-                        }
-                        else if (first != null) Artwork(first.albumId, first.album, Modifier.fillMaxSize(), RectangleShape)
-                        else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
+                        Box(
+                            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(from, to))),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(icon, contentDescription = null, tint = Color.White) }
                     }))
                 }
                 tileAlbums.forEach { album ->

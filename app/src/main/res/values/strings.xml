@@ -592,4 +592,6 @@
     <string name="delete_song">Supprimer le fichier</string>
     <string name="delete_done">« %s » mis à la corbeille</string>
     <string name="added_to_playlist">Ajouté à « %s »</string>
+    <string name="tile_new">Nouveautés</string>
+    <string name="tile_top">Top écoutes</string>
 </resources>

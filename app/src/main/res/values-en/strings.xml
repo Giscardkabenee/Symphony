@@ -591,4 +591,6 @@
     <string name="delete_song">Delete file</string>
     <string name="delete_done">“%s” moved to trash</string>
     <string name="added_to_playlist">Added to “%s”</string>
+    <string name="tile_new">New</string>
+    <string name="tile_top">Top played</string>
 </resources>
