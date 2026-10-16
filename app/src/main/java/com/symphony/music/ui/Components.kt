@@ -556,20 +556,7 @@ fun FloatingBar(
     }
     val playPause: @Composable () -> Unit = {
         IconButton(onClick = onToggle) {
-            androidx.compose.animation.AnimatedContent(
-                targetState = state.isPlaying,
-                transitionSpec = {
-                    (scaleIn(spring(dampingRatio = 0.5f), initialScale = 0.4f) + fadeIn(tween(150))) togetherWith
-                        (scaleOut(tween(120), targetScale = 0.4f) + fadeOut(tween(120)))
-                },
-                label = "miniToggle",
-            ) { playing ->
-                Icon(
-                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            PlayPauseMorph(state.isPlaying, 28.dp, stringResource(if (state.isPlaying) R.string.pause else R.string.play))
         }
     }
     // The song: round cover, title and artist, sliding in from below when it changes.

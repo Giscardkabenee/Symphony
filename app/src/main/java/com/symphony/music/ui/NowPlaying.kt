@@ -935,19 +935,7 @@ private fun Controls(
                 Icon(Icons.Rounded.FastRewind, contentDescription = stringResource(R.string.previous), modifier = Modifier.size(44.dp))
             }
             IconButton(onClick = { vm.toggle() }, modifier = Modifier.size(76.dp)) {
-                AnimatedContent(
-                    targetState = state.isPlaying,
-                    transitionSpec = {
-                        (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut())
-                    },
-                    label = "play",
-                ) { playing ->
-                    Icon(
-                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                        modifier = Modifier.size(60.dp),
-                    )
-                }
+                PlayPauseMorph(state.isPlaying, 60.dp, stringResource(if (state.isPlaying) R.string.pause else R.string.play))
             }
             IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) {
                 Icon(Icons.Rounded.FastForward, contentDescription = stringResource(R.string.next), modifier = Modifier.size(44.dp))
