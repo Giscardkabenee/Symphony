@@ -558,14 +558,17 @@ fun HomeScreen(
         item { Box(Modifier.cascade().clickable(onClick = onReplay)) { ListeningStrip(settings.artistPhotos) } }
         // ---- Shuffle everything.
         item {
-            Button(
-                onClick = { vm.play(songs, 0, shuffle = true) },
-                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp).height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.selection, contentColor = MaterialTheme.colorScheme.surface),
+            // Same quiet style as Play / Shuffle on the Songs page: grey, icon and words in pink.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp).height(46.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable { vm.play(songs, 0, shuffle = true) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.shuffle_everything), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFFFF4F79), modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.shuffle_everything), color = Color(0xFFFF4F79), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
     }
