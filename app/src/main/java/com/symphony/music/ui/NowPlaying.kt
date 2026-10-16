@@ -969,7 +969,7 @@ private fun Controls(
         }
         val volumeLabel = stringResource(R.string.volume)
         if (showVolume) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.VolumeDown, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
+            Icon(Symbols.Speaker, contentDescription = null, tint = Soft, modifier = Modifier.size(22.dp))
             ThinSlider(
                 value = volume,
                 max = maxVolume.toFloat(),
@@ -981,7 +981,7 @@ private fun Controls(
                     audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.roundToInt(), 0)
                 },
             )
-            Icon(Icons.Rounded.VolumeUp, contentDescription = volumeLabel, tint = Soft, modifier = Modifier.size(20.dp))
+            Icon(Symbols.SpeakerWaves, contentDescription = volumeLabel, tint = Soft, modifier = Modifier.size(24.dp))
         }
 
         Row(
@@ -989,19 +989,19 @@ private fun Controls(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToggleIcon(Icons.Rounded.Shuffle, stringResource(R.string.shuffle), state.shuffle) { vm.toggleShuffle() }
+            ToggleIcon(Symbols.Shuffle, stringResource(R.string.shuffle), state.shuffle) { vm.toggleShuffle() }
             ToggleIcon(
-                icon = if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                icon = if (state.repeat == Player.REPEAT_MODE_ONE) Symbols.RepeatOne else Symbols.Repeat,
                 label = stringResource(R.string.repeat),
                 active = state.repeat != Player.REPEAT_MODE_OFF,
             ) { vm.cycleRepeat() }
             if (song.hasOptions()) ToggleIcon(
-                icon = if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                icon = if (favorite) Symbols.HeartFill else Symbols.Heart,
                 label = stringResource(R.string.favorite),
                 active = favorite,
             ) { vm.toggleFavorite(song.id) }
             // Queue; lyrics open from the line under the title, the sleep timer from the ⋯ menu.
-            ToggleIcon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue), mode == MODE_QUEUE) { onMode(MODE_QUEUE) }
+            ToggleIcon(Symbols.Queue, stringResource(R.string.queue), mode == MODE_QUEUE) { onMode(MODE_QUEUE) }
         }
     }
 }
@@ -1019,7 +1019,7 @@ private fun ThinSlider(
 ) {
     var active by remember { mutableStateOf(false) }
     val thickness by animateDpAsState(
-        if (subtle) (if (active) 9.dp else 4.dp) else (if (active) 11.dp else 7.dp),
+        if (subtle) (if (active) 10.dp else 7.dp) else (if (active) 11.dp else 7.dp),
         label = "thickness",
     )
     val fraction = if (max > 0f) (value / max).coerceIn(0f, 1f) else 0f
@@ -1080,6 +1080,6 @@ private fun ToggleIcon(icon: ImageVector, label: String, active: Boolean, onClic
             .clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(30.dp))
     }
 }
