@@ -620,20 +620,23 @@ private fun sortArtists(list: List<ArtistInfo>, sort: Int): List<ArtistInfo> = w
 /** "Play all" and "Shuffle" side by side. */
 @Composable
 private fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-            onClick = onPlay,
-            modifier = Modifier.weight(1f).height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.selection, contentColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.play_all), fontWeight = FontWeight.Bold)
-        }
-        FilledTonalButton(onClick = onShuffle, modifier = Modifier.weight(1f).height(48.dp)) {
-            Icon(Icons.Rounded.Shuffle, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.shuffle), fontWeight = FontWeight.Bold)
+    // Apple Music style: two quiet grey buttons, icon and word in the app's pink.
+    val accent = Color(0xFFFF4F79)
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(
+            Triple(Icons.Rounded.PlayArrow, stringResource(R.string.play), onPlay),
+            Triple(Icons.Rounded.Shuffle, stringResource(R.string.shuffle), onShuffle),
+        ).forEach { (icon, label, action) ->
+            Row(
+                Modifier.weight(1f).height(44.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = action),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, color = accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
         }
     }
 }

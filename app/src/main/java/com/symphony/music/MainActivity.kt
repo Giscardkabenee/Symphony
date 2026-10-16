@@ -1,5 +1,7 @@
 package com.symphony.music
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
@@ -333,6 +335,14 @@ private fun MainScaffold(vm: PlayerViewModel, settings: AppSettings) {
         if (route != "settings") CompositionLocalProvider(LocalHaze provides hazeState) {
         // Album, artist and playlist pages are dark (blurred cover) even in light mode: the bar follows them.
         val darkPage = route?.let { it.startsWith("album/") || it.startsWith("artist/") || it.startsWith("playlist/") } == true
+        // A soft fade behind the bar, so the list does not show through the gaps around its bubbles.
+        if (!darkPage) {
+            val bg = MaterialTheme.colorScheme.background
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(130.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg.copy(alpha = 0f), bg.copy(alpha = 0.75f), bg.copy(alpha = 0.95f))))
+            )
+        }
         val bar: @Composable () -> Unit = {
             FloatingBar(
                 state = state,
