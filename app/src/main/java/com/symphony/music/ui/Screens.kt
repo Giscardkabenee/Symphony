@@ -19,6 +19,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
@@ -462,9 +467,12 @@ private fun DetailHeader(
     artistPhotos: Boolean = false,
     covers: List<Long> = emptyList(),
     action: @Composable () -> Unit = {},
+    meta: String = "",
+    songs: List<Song> = emptyList(),
+    vm: PlayerViewModel? = null,
 ) {
     if (albumId != null) {
-        CoverHeader(title, subtitle, albumId, label, onBack, onPlay, onShuffle, action, covers)
+        CoverHeader(title, subtitle, albumId, label, onBack, onPlay, onShuffle, action, covers, meta, songs, vm)
         return
     }
     val context = LocalContext.current
@@ -512,7 +520,11 @@ private fun DetailHeader(
     }
 }
 
-/** Album header: the cover across the whole width, blurring downwards into the album's own colour. */
+/**
+ * Album and playlist header, Apple Music style over Symphony's blurred cover: back, share and ⋮ on
+ * top, the cover centred with a soft shadow, title and artist, a small info line, then shuffle,
+ * a wide Play pill and +.
+ */
 @Composable
 private fun CoverHeader(
     title: String,
@@ -524,9 +536,13 @@ private fun CoverHeader(
     onShuffle: () -> Unit,
     action: @Composable () -> Unit,
     covers: List<Long> = emptyList(),
+    meta: String = "",
+    songs: List<Song> = emptyList(),
+    vm: PlayerViewModel? = null,
 ) {
-    // White status-bar icons over the cover, whatever the theme; restored on leaving.
+    // White status-bar icons over the dark blurred page, whatever the theme; restored on leaving.
     val view = LocalView.current
+    val context = LocalContext.current
     DisposableEffect(view) {
         val window = (view.context as? android.app.Activity)?.window
         val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
@@ -534,87 +550,142 @@ private fun CoverHeader(
         controller?.isAppearanceLightStatusBars = false
         onDispose { if (before != null) controller?.isAppearanceLightStatusBars = before }
     }
-
-    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
-        val side = maxWidth
-        // The sharp cover (or a mosaic of covers for a list), dissolving over its lower third into the blurred copy.
-        val fade = Modifier
-            .fillMaxWidth()
-            .height(side)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(0f to Color.Black, 0.6f to Color.Black, 0.95f to Color.Transparent),
-                    blendMode = BlendMode.DstIn,
-                )
+    var menu by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding && vm != null) AddAllToPlaylistDialog(vm, songs) { adding = false }
+    val nextLabel = stringResource(R.string.queued_next)
+    val queueLabel = stringResource(R.string.queued_end)
+    Column(Modifier.fillMaxWidth().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back), tint = Color.White, modifier = Modifier.size(28.dp))
             }
+            Spacer(Modifier.weight(1f))
+            action()
+            IconButton(onClick = {
+                val text = if (subtitle.isNotBlank()) "$title — $subtitle" else title
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null,
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }) { Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.share), tint = Color.White) }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more), tint = Color.White) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.swipe_next)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                        onClick = {
+                            menu = false
+                            songs.reversed().forEach { vm?.playNext(it) }
+                            android.widget.Toast.makeText(context, String.format(nextLabel, title), android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.swipe_queue)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
+                        onClick = {
+                            menu = false
+                            songs.forEach { vm?.addToQueue(it) }
+                            android.widget.Toast.makeText(context, String.format(queueLabel, title), android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_to_playlist)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                        onClick = { menu = false; adding = true },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        // The cover, or a mosaic of covers for a list, floating with a soft shadow.
+        val coverMod = Modifier.fillMaxWidth(0.66f).aspectRatio(1f).shadow(24.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
         val mosaic = covers.distinct()
-        when {
-            mosaic.size >= 4 -> Column(fade) {
-                for (r in 0..1) Row(Modifier.weight(1f).fillMaxWidth()) {
-                    for (c in 0..1) Artwork(mosaic[r * 2 + c], label, Modifier.weight(1f).fillMaxHeight(), RectangleShape)
+        if (mosaic.size >= 4) {
+            Column(coverMod) {
+                for (row in 0..1) Row(Modifier.weight(1f).fillMaxWidth()) {
+                    for (c in 0..1) Artwork(mosaic[row * 2 + c], label, Modifier.weight(1f).fillMaxHeight(), RectangleShape)
                 }
             }
-            mosaic.size == 3 -> Row(fade) {
-                Artwork(mosaic[0], label, Modifier.weight(2f).fillMaxHeight(), RectangleShape)
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Artwork(mosaic[1], label, Modifier.weight(1f).fillMaxWidth(), RectangleShape)
-                    Artwork(mosaic[2], label, Modifier.weight(1f).fillMaxWidth(), RectangleShape)
-                }
-            }
-            else -> Artwork(albumId, label, fade, RectangleShape)
+        } else {
+            Artwork(albumId, label, coverMod, RectangleShape)
         }
-        // A light shade under the status bar.
-        Box(
-            Modifier.fillMaxWidth().height(side).align(Alignment.TopCenter).background(
-                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.28f), 0.16f to Color.Transparent)
-            )
-        )
-        Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(20.dp))
+        Text(title, color = Color.White, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+        if (subtitle.isNotBlank()) {
+            Text(subtitle, color = Color.White.copy(alpha = 0.9f), fontSize = 22.sp, lineHeight = 26.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+        }
+        if (meta.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(meta, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable(onClick = onShuffle), contentAlignment = Alignment.Center) {
+                Icon(Symbols.Shuffle, contentDescription = stringResource(R.string.shuffle), tint = Color.White, modifier = Modifier.size(24.dp))
+            }
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                Modifier.width(176.dp).height(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)).clickable(onClick = onPlay),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                FilledTonalIconButton(
-                    onClick = onBack,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.35f), contentColor = Color.White),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-                Spacer(Modifier.weight(1f))
-                action()
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.play), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.height(side * 0.62f))
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
-                        onClick = onPlay,
-                        modifier = Modifier.weight(1f).height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.play), fontWeight = FontWeight.Bold)
-                    }
-                    Button(
-                        onClick = onShuffle,
-                        modifier = Modifier.weight(1f).height(50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.18f), contentColor = Color.White),
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.shuffle), fontWeight = FontWeight.Bold)
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
+            Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { adding = true }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_to_playlist), tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
+        Spacer(Modifier.height(18.dp))
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = Color.White.copy(alpha = 0.16f))
     }
+}
+
+/** Adds a whole album or list to one of the user's playlists, or to a new one. */
+@Composable
+fun AddAllToPlaylistDialog(vm: PlayerViewModel, songs: List<Song>, onDismiss: () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var creating by remember { mutableStateOf(false) }
+    val done = stringResource(R.string.added_to_playlist)
+    fun addTo(name: String) {
+        songs.forEach { vm.addToPlaylist(name, it.id) }
+        android.widget.Toast.makeText(context, String.format(done, name), android.widget.Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
+    if (creating) {
+        NewPlaylistDialog(onDismiss = { creating = false }) { name ->
+            vm.createPlaylist(name)
+            addTo(name)
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.add_to_playlist)) },
+        text = {
+            Column {
+                settings.playlists.keys.forEach { name ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { addTo(name) }.padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null)
+                        Spacer(Modifier.width(14.dp))
+                        Text(name, fontSize = 16.sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { creating = true }.padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Add, null)
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(R.string.new_playlist), fontSize = 16.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /**
@@ -655,6 +726,32 @@ private fun ImmersivePage(albumId: Long?, label: String, content: @Composable ()
     }
 }
 
+/** One numbered line of an album, Apple Music style: a dot marks the song playing, a thin line under the title. */
+@Composable
+private fun TrackRow(number: Int, title: String, active: Boolean, playing: Boolean, onMore: () -> Unit, onClick: () -> Unit) {
+    Column(Modifier.cascade().fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) {
+                if (active) Box(Modifier.size(7.dp).clip(CircleShape).background(if (playing) Color.White else Color.White.copy(alpha = 0.5f)))
+            }
+            Text(number.toString(), modifier = Modifier.width(40.dp), color = Color.White.copy(alpha = 0.92f), fontSize = 18.sp, textAlign = TextAlign.Center)
+            Text(
+                title,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClick = onMore) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more), tint = Color.White.copy(alpha = 0.85f))
+            }
+        }
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 20.dp), color = Color.White.copy(alpha = 0.14f))
+    }
+}
+
 @Composable
 fun AlbumScreen(vm: PlayerViewModel, id: Long, onBack: () -> Unit, onMore: (Song) -> Unit) {
     val albums by vm.albums.collectAsStateWithLifecycle()
@@ -665,46 +762,27 @@ fun AlbumScreen(vm: PlayerViewModel, id: Long, onBack: () -> Unit, onMore: (Song
         return
     }
     val minutes = album.songs.sumOf { it.duration } / 60_000
-    val subtitle = buildString {
-        append(album.artist)
-        if (album.year > 0) append(" · ").append(album.year)
-        append(" · ").append(pluralStringResource(R.plurals.songs_count, album.songs.size, album.songs.size))
-        append(" · ").append(minutes).append(" min")
-    }
+    val subtitle = album.artist
+    val lossless = album.songs.any { it.path.substringAfterLast('.', "").lowercase() in setOf("flac", "wav", "alac", "aiff", "aif", "ape", "wv") }
+    val meta = listOfNotNull(
+        album.year.takeIf { it > 0 }?.toString(),
+        pluralStringResource(R.plurals.songs_count, album.songs.size, album.songs.size),
+        "$minutes min",
+        if (lossless) "Lossless" else null,
+    ).joinToString(" • ")
     ImmersivePage(album.id, album.title) {
     LazyColumn(contentPadding = PaddingValues(bottom = BarSpace)) {
         item {
             DetailHeader(album.title, subtitle, album.id, album.title, onBack,
                 onPlay = { vm.play(album.songs, 0) },
-                onShuffle = { vm.play(album.songs, 0, shuffle = true) })
+                onShuffle = { vm.play(album.songs, 0, shuffle = true) },
+                meta = meta, songs = album.songs, vm = vm)
         }
         items(album.songs.size) { i ->
             val song = album.songs[i]
             val active = state.current?.id == song.id
             QueueSwipe({ vm.playNext(song) }, { vm.addToQueue(song) }) {
-            Row(
-                modifier = Modifier.cascade().fillMaxWidth().clickable { vm.play(album.songs, i) }.padding(start = 20.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = (i + 1).toString(),
-                    modifier = Modifier.width(28.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = song.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(formatTime(song.duration), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { onMore(song) }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            TrackRow(i + 1, song.title, active, state.isPlaying, onMore = { onMore(song) }) { vm.play(album.songs, i) }
             }
         }
     }
@@ -747,26 +825,26 @@ fun ArtistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onAlbum:
         item {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
                 Text(stats, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                            .clickable(onClickLabel = stringResource(R.string.shuffle)) { vm.play(artist.songs, 0, shuffle = true) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.shuffle), tint = Color.White) }
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .size(62.dp)
-                            .shadow(10.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .clickable(onClickLabel = stringResource(R.string.play)) { vm.play(popular, 0) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play), tint = Color.Black, modifier = Modifier.size(34.dp)) }
+                Spacer(Modifier.height(16.dp))
+                // Same buttons as the albums: shuffle, a wide Play pill, + (add all to a playlist).
+                var addingAll by remember { mutableStateOf(false) }
+                if (addingAll) AddAllToPlaylistDialog(vm, artist.songs) { addingAll = false }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { vm.play(artist.songs, 0, shuffle = true) }, contentAlignment = Alignment.Center) {
+                        Icon(Symbols.Shuffle, contentDescription = stringResource(R.string.shuffle), tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+                    Row(
+                        Modifier.width(176.dp).height(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.94f)).clickable { vm.play(popular, 0) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.play), color = Color.Black, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { addingAll = true }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_to_playlist), tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
         }
@@ -964,10 +1042,11 @@ fun PlaylistScreen(vm: PlayerViewModel, name: String, onBack: () -> Unit, onMore
             DetailHeader(title, subtitle, songs.firstOrNull()?.albumId, title, onBack, covers = songs.map { it.albumId }.distinct().take(4),
                 onPlay = { if (name == MIX_DJ) vm.playDj(songs) else vm.play(songs, 0) },
                 onShuffle = { if (name == MIX_DJ) vm.playDj(songs.shuffled()) else vm.play(songs, 0, shuffle = true) },
+                songs = songs, vm = vm,
                 action = {
                     if (!isFavorites && !smart) {
-                        FilledTonalIconButton(onClick = { vm.deletePlaylist(name); onBack() }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete_playlist))
+                        IconButton(onClick = { vm.deletePlaylist(name); onBack() }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete_playlist), tint = Color.White)
                         }
                     }
                 })

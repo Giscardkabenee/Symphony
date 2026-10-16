@@ -590,4 +590,5 @@
     <string name="mix_eyebrow_era">BACK IN TIME</string>
     <string name="delete_song">Delete file</string>
     <string name="delete_done">“%s” moved to trash</string>
+    <string name="added_to_playlist">Added to “%s”</string>
 </resources>

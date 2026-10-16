@@ -189,7 +189,13 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
+            .setCustomLayout(buttons(false, player.shuffleModeEnabled))
             .build()
+        // Favourite and shuffle buttons in the notification and the quick-settings player.
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshButtons()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshButtons()
+        })
         scope.launch {
             Prefs(this@PlaybackService).flow.collect {
                 player.skipSilenceEnabled = it.skipSilence
@@ -204,8 +210,36 @@ class PlaybackService : MediaSessionService() {
                 DjSession.voiceOn = it.djVoice
                 DjSession.userName = it.userName
                 automix?.fadeMs = it.automixSeconds * 1000L
+                favorites = it.favorites.toHashSet()
+                refreshButtons()
             }
         }
+    }
+
+    private var favorites: Set<Long> = emptySet()
+    private var shownButtons: Pair<Boolean, Boolean>? = null
+
+    private fun buttons(favorite: Boolean, shuffle: Boolean): List<androidx.media3.session.CommandButton> = listOf(
+        androidx.media3.session.CommandButton.Builder()
+            .setDisplayName(getString(if (favorite) com.symphony.music.R.string.remove_favorite else com.symphony.music.R.string.add_favorite))
+            .setIconResId(if (favorite) com.symphony.music.R.drawable.ic_n_heart_filled else com.symphony.music.R.drawable.ic_n_heart)
+            .setSessionCommand(androidx.media3.session.SessionCommand(CMD_FAVORITE, android.os.Bundle.EMPTY))
+            .build(),
+        androidx.media3.session.CommandButton.Builder()
+            .setDisplayName(getString(com.symphony.music.R.string.shuffle))
+            .setIconResId(if (shuffle) com.symphony.music.R.drawable.ic_n_shuffle_on else com.symphony.music.R.drawable.ic_n_shuffle)
+            .setSessionCommand(androidx.media3.session.SessionCommand(CMD_SHUFFLE, android.os.Bundle.EMPTY))
+            .build(),
+    )
+
+    /** Redraws the two buttons when the song, its favourite state or shuffle changes. */
+    private fun refreshButtons() {
+        val player = exo ?: return
+        val id = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val state = (id != null && id in favorites) to player.shuffleModeEnabled
+        if (state == shownButtons) return
+        shownButtons = state
+        session?.setCustomLayout(buttons(state.first, state.second))
     }
 
     /** Equalizer, bass boost and stereo widening, re-applied only when one of them changed. */
@@ -355,7 +389,37 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Items sent by the app carry only an id: the playable address is rebuilt here. */
-    private class SessionCallback : MediaSession.Callback {
+    private inner class SessionCallback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(androidx.media3.session.SessionCommand(CMD_FAVORITE, android.os.Bundle.EMPTY))
+                .add(androidx.media3.session.SessionCommand(CMD_SHUFFLE, android.os.Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: androidx.media3.session.SessionCommand,
+            args: android.os.Bundle,
+        ): ListenableFuture<androidx.media3.session.SessionResult> {
+            val player = session.player
+            when (customCommand.customAction) {
+                CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                CMD_FAVORITE -> {
+                    val id = player.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (id != null && id >= 0) {
+                        // Shown at once; the saved list follows and confirms it.
+                        favorites = if (id in favorites) favorites - id else favorites + id
+                        refreshButtons()
+                        scope.launch { Prefs(this@PlaybackService).toggleFavorite(id) }
+                    }
+                }
+            }
+            return Futures.immediateFuture(androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -375,6 +439,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 }
+
+private const val CMD_FAVORITE = "symphony.favorite"
+private const val CMD_SHUFFLE = "symphony.shuffle"
 
 /** Standard renderers, with the headphone correction added to the audio path. */
 private class SymphonyRenderers(context: android.content.Context, private val role: Int) : DefaultRenderersFactory(context) {
