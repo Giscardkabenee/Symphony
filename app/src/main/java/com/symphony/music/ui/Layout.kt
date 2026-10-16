@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Schedule
@@ -171,84 +174,87 @@ private fun greeting(name: String, facts: HomeFacts): Pair<List<String>, List<St
  * the line under it rolls on its own rhythm.
  */
 @Composable
-private fun AnimatedHeader(titles: List<String>, lines: List<String>, action: @Composable () -> Unit = {}) {
-    var titleIndex by remember(titles) { mutableIntStateOf(0) }
+private fun AnimatedHeader(titles: List<String>, lines: List<String>, showDate: Boolean = false, action: @Composable () -> Unit = {}) {
+    // A calm header: the date above, a still title with one word in the colour of the hour, and the
+    // facts one at a time in a small pill that flips gently every six seconds.
     var lineIndex by remember(lines) { mutableIntStateOf(0) }
-    var typed by remember(titles) { mutableIntStateOf(0) }
-    val first = titles.firstOrNull().orEmpty()
-    // Letter by letter, the first time.
-    LaunchedEffect(titles) {
-        typed = 0
-        while (typed < first.length) {
-            delay(38)
-            typed++
-        }
-        while (titles.size > 1) {
-            delay(7000)
-            titleIndex = (titleIndex + 1) % titles.size
-        }
-    }
     LaunchedEffect(lines) {
         while (lines.size > 1) {
-            delay(4200)
+            delay(6000)
             lineIndex = (lineIndex + 1) % lines.size
         }
     }
-    val ink = MaterialTheme.colorScheme.onSurface
-    // The shimmer's colours follow the time of day: fresh greens in the morning, warm sun at midday,
-    // sunset in the evening, deep blues at night.
+    val scheme = MaterialTheme.colorScheme
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val glow = when (hour) {
-        in 5..10 -> Color(0xFF22C55E) to Color(0xFF14B8A6)   // morning: green, teal
-        in 11..15 -> Color(0xFFF59E0B) to Color(0xFFEAB308)  // midday: amber, sun yellow
+        in 5..10 -> Color(0xFF16A34A) to Color(0xFF14B8A6)   // morning: green, teal
+        in 11..15 -> Color(0xFFF59E0B) to Color(0xFFEA580C)  // midday: amber, orange
         in 16..19 -> Color(0xFFF97316) to Color(0xFFEC4899)  // evening: orange, pink
         else -> Color(0xFF6366F1) to Color(0xFF0EA5E9)       // night: indigo, sky blue
     }
-    val shine = androidx.compose.animation.core.rememberInfiniteTransition(label = "shine")
-    val sweep by shine.animateFloat(
-        initialValue = -600f,
-        targetValue = 1400f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "sweep",
-    )
-    val brush = Brush.linearGradient(
-        colors = listOf(ink, ink, glow.first, glow.second, ink, ink),
-        start = androidx.compose.ui.geometry.Offset(sweep, 0f),
-        end = androidx.compose.ui.geometry.Offset(sweep + 700f, 120f),
-    )
-    val page = MaterialTheme.colorScheme.background
+    val title = titles.firstOrNull().orEmpty()
+    // The longest word of the title carries the colour ("Enfin le week-end !").
+    val styled = remember(title, glow) {
+        val words = Regex("[\\p{L}'’-]+").findAll(title).toList()
+        val key = words.maxByOrNull { it.value.length }
+        androidx.compose.ui.text.buildAnnotatedString {
+            if (key == null || key.value.length < 3) append(title) else {
+                append(title.substring(0, key.range.first))
+                pushStyle(androidx.compose.ui.text.SpanStyle(brush = Brush.linearGradient(listOf(glow.first, glow.second))))
+                append(key.value)
+                pop()
+                append(title.substring(key.range.last + 1))
+            }
+        }
+    }
+    val page = scheme.background
     Column(Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth().background(page).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
-            val shown = if (titleIndex == 0) first.take(typed) else titles[titleIndex]
-            androidx.compose.animation.AnimatedContent(
-                targetState = titleIndex,
-                transitionSpec = {
-                    (slideInVertically(tween(520)) { it / 2 } + fadeIn(tween(520))) togetherWith
-                        (slideOutVertically(tween(420)) { -it / 2 } + fadeOut(tween(300)))
-                },
-                label = "title",
-            ) { index ->
-                Text(
-                    text = if (index == titleIndex) shown else titles.getOrElse(index) { "" },
-                    style = MaterialTheme.typography.headlineLarge.copy(brush = brush),
-                    fontWeight = FontWeight.ExtraBold,
-                    minLines = 1,
-                )
+            if (showDate) {
+                val date = remember {
+                    java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault()).format(java.util.Date()).uppercase(java.util.Locale.getDefault())
+                }
+                Text(date, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
             }
-            androidx.compose.animation.AnimatedContent(
-                targetState = lines.getOrElse(lineIndex) { "" },
-                transitionSpec = {
-                    ((slideInVertically(tween(450)) { it / 3 } + fadeIn(tween(450, delayMillis = 120))) togetherWith
-                        (slideOutVertically(tween(300)) { -it / 3 } + fadeOut(tween(200))))
-                        .using(androidx.compose.animation.SizeTransform(clip = false))
-                },
-                label = "line",
-            ) { line ->
-                Text(line, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(styled, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            // The facts, one at a time, in a white pill with an icon.
+            val icons = listOf(
+                Icons.Rounded.MusicNote to Color(0xFF7C3AED),
+                Icons.Rounded.Add to Color(0xFF0284C7),
+                Icons.Rounded.Star to Color(0xFFEA580C),
+                Icons.Rounded.Schedule to Color(0xFF16A34A),
+                Icons.Rounded.Favorite to Color(0xFFDB2777),
+            )
+            Box(
+                Modifier
+                    .shadow(3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.10f))
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerLowest)
+                    .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f)),
+            ) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = lineIndex,
+                    transitionSpec = {
+                        (slideInVertically(tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it } + fadeIn(tween(420))) togetherWith
+                            (slideOutVertically(tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it } + fadeOut(tween(300)))
+                    },
+                    label = "fact",
+                ) { i ->
+                    val (icon, tint) = icons[i % icons.size]
+                    Row(Modifier.height(34.dp).padding(start = 5.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(lines.getOrElse(i) { "" }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
         action()
@@ -342,7 +348,7 @@ fun HomeScreen(
 
     LazyColumn(contentPadding = PaddingValues(bottom = BarSpace)) {
         stickyHeader {
-            AnimatedHeader(greetings, taglines) {
+            AnimatedHeader(greetings, taglines, showDate = true) {
                 IconButton(onClick = onSettings) {
                     Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings))
                 }
