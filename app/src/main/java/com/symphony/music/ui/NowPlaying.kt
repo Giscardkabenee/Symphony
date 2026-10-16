@@ -283,7 +283,9 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit, onMore: (Song) -> Unit,
                             MODE_QUEUE -> QueueList(state, vm, onMore)
                             MODE_LYRICS -> LyricsView(lyrics, activeLine, settings.syncedLyrics, settings.blurLyrics, lyricsStatus, lyricsError, { vm.retryLyrics() }, state.position, state.isPlaying) { vm.seekTo(it) }
                             else -> Crossfade(targetState = song, animationSpec = tween(520), modifier = Modifier.fillMaxSize(), label = "song") { s ->
-                                Cover(s, settings.fullCover, if (settings.fullCover) 1f else coverScale, settings.doubleTapSeek, { vm.seekBy(it) }, onClose, settings.coverBleed)
+                                CompositionLocalProvider(LocalIsPlaying provides state.isPlaying) {
+                                    Cover(s, settings.fullCover, if (settings.fullCover) 1f else coverScale, settings.doubleTapSeek, { vm.seekBy(it) }, onClose, settings.coverBleed)
+                                }
                             }
                         }
                     }
@@ -402,11 +404,30 @@ private fun Cover(song: Song, fullCover: Boolean, scale: Float, doubleTap: Boole
         // Going down, the picture turns into a blurred copy of itself, then into the backdrop.
         BoxWithConstraints(Modifier.fillMaxSize().then(arriveLayer).then(drag).then(taps)) {
             val tall = maxHeight * 1.12f
+            // The picture lives: while the song plays it drifts and breathes very slowly
+            // (a slow zoom and pan, like Apple Music's moving covers), and stops when paused.
+            val playing = LocalIsPlaying.current
+            val drift = remember { Animatable(0f) }
+            LaunchedEffect(playing, song.id) {
+                if (!playing) return@LaunchedEffect
+                while (true) {
+                    drift.animateTo(1f, tween(((1f - drift.value) * 14000).toInt().coerceAtLeast(1), easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                    drift.animateTo(0f, tween(14000, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                    .height(tall),
+                    .height(tall)
+                    .graphicsLayer {
+                        val d = drift.value
+                        val zoom = 1.06f + 0.09f * d
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = (d - 0.5f) * 22.dp.toPx()
+                        translationY = (0.5f - d) * 14.dp.toPx()
+                    },
             ) {
                 if (Build.VERSION.SDK_INT >= 31) {
                     Artwork(
