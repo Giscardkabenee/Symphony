@@ -37,6 +37,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -375,10 +379,28 @@ private fun Cover(song: Song, fullCover: Boolean, scale: Float, doubleTap: Boole
             handler?.onDrag(amount)
         }
     }
+    // A new song arrives as a rounded card that grows into place, as in Apple Music.
+    val arrive = remember { Animatable(1f) }
+    var firstSong by remember { mutableStateOf(true) }
+    LaunchedEffect(song.id) {
+        if (firstSong) { firstSong = false; return@LaunchedEffect }
+        arrive.snapTo(0.8f)
+        arrive.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 210f))
+    }
+    val density = LocalDensity.current
+    val arriveLayer = Modifier.graphicsLayer {
+        val a = arrive.value
+        scaleX = a
+        scaleY = a
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.32f)
+        val corner = with(density) { (((1f - a) / 0.2f).coerceIn(0f, 1f) * 26.dp.toPx()) }
+        shape = RoundedCornerShape(corner)
+        clip = a < 0.999f
+    }
     if (fullCover && bleed) {
         // Edge to edge from the very top, a little taller than the space above the title.
         // Going down, the picture turns into a blurred copy of itself, then into the backdrop.
-        BoxWithConstraints(Modifier.fillMaxSize().then(drag).then(taps)) {
+        BoxWithConstraints(Modifier.fillMaxSize().then(arriveLayer).then(drag).then(taps)) {
             val tall = maxHeight * 1.12f
             Box(
                 Modifier
@@ -931,13 +953,13 @@ private fun Controls(
             horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.previous() }, modifier = Modifier.size(64.dp)) {
+            PressCircle(64.dp, onClick = { vm.previous() }) {
                 Icon(Icons.Rounded.FastRewind, contentDescription = stringResource(R.string.previous), modifier = Modifier.size(44.dp))
             }
-            IconButton(onClick = { vm.toggle() }, modifier = Modifier.size(76.dp)) {
+            PressCircle(76.dp, onClick = { vm.toggle() }) {
                 PlayPauseMorph(state.isPlaying, 60.dp, stringResource(if (state.isPlaying) R.string.pause else R.string.play))
             }
-            IconButton(onClick = { vm.next() }, modifier = Modifier.size(64.dp)) {
+            PressCircle(64.dp, onClick = { vm.next() }) {
                 Icon(Icons.Rounded.FastForward, contentDescription = stringResource(R.string.next), modifier = Modifier.size(44.dp))
             }
         }
@@ -1003,6 +1025,31 @@ private fun Controls(
             // Queue; lyrics open from the line under the title, the sleep timer from the ⋯ menu.
             ToggleIcon(Symbols.Queue, stringResource(R.string.queue), mode == MODE_QUEUE) { onMode(MODE_QUEUE) }
         }
+    }
+}
+
+/**
+ * A transport button with Apple Music's touch: a dark disc swells behind the icon under the finger,
+ * the icon dips a little, then both settle back.
+ */
+@Composable
+private fun PressCircle(size: Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val disc by animateFloatAsState(if (pressed) 1f else 0f, if (pressed) tween(120) else tween(420), label = "disc")
+    val dip by animateFloatAsState(if (pressed) 0.86f else 1f, spring(dampingRatio = 0.45f, stiffness = 600f), label = "dip")
+    Box(
+        Modifier.size(size).clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { scaleX = 0.6f + 0.4f * disc; scaleY = 0.6f + 0.4f * disc; alpha = disc }
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.38f))
+        )
+        Box(Modifier.graphicsLayer { scaleX = dip; scaleY = dip }) { content() }
     }
 }
 
