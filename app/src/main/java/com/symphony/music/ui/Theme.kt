@@ -46,6 +46,8 @@ private val Ink = Color(0xFF0A0A0C)
 private val Card = Color(0xFF1C1C1F)
 private val Line = Color(0xFF2A2A2E)
 private val Muted = Color(0xFFA0A0A8)
+/** True black for dark mode: on an OLED screen those pixels are switched off. */
+private val Oled = Color.Black
 
 private val DarkColors = darkColorScheme(
     primary = Color.White,
@@ -56,13 +58,13 @@ private val DarkColors = darkColorScheme(
     onSecondary = Ink,
     secondaryContainer = Color(0xFF2E2E33),
     onSecondaryContainer = Color.White,
-    background = Ink,
+    background = Oled,
     onBackground = Color.White,
-    surface = Ink,
+    surface = Oled,
     onSurface = Color.White,
     surfaceVariant = Card,
     onSurfaceVariant = Muted,
-    surfaceContainerLowest = Ink,
+    surfaceContainerLowest = Oled,
     surfaceContainerLow = Card,
     surfaceContainer = Card,
     surfaceContainerHigh = Color(0xFF242428),
