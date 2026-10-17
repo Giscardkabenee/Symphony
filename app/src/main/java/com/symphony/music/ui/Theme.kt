@@ -43,8 +43,8 @@ private val AppTypography = Typography(
 )
 
 private val Ink = Color(0xFF0A0A0C)
-private val Card = Color(0xFF1C1C1F)
-private val Line = Color(0xFF2A2A2E)
+private val Card = Color(0xFF121214)
+private val Line = Color(0xFF1F1F23)
 private val Muted = Color(0xFFA0A0A8)
 /** True black for dark mode: on an OLED screen those pixels are switched off. */
 private val Oled = Color.Black
@@ -67,8 +67,8 @@ private val DarkColors = darkColorScheme(
     surfaceContainerLowest = Oled,
     surfaceContainerLow = Card,
     surfaceContainer = Card,
-    surfaceContainerHigh = Color(0xFF242428),
-    surfaceContainerHighest = Color(0xFF2E2E33),
+    surfaceContainerHigh = Color(0xFF1A1A1D),
+    surfaceContainerHighest = Color(0xFF242428),
     outline = Color(0xFF5A5A62),
     outlineVariant = Line,
 )
