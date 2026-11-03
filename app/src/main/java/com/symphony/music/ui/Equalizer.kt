@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.symphony.music.PlayerViewModel
 import com.symphony.music.R
 import com.symphony.music.data.EqBands
+import com.symphony.music.data.Flags
 import com.symphony.music.playback.PlaybackInfo
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -193,6 +194,7 @@ fun EqualizerSheet(vm: PlayerViewModel, onDismiss: () -> Unit) {
                     EffectRow(Icons.Rounded.SurroundSound, stringResource(R.string.eq_virtualizer), settings.virtualizer, on) { vm.setEffect("virtualizer", it) }
                 }
             }
+            Sound3dCard(vm, settings.spatial, settings.spatialAmount, settings.spatialRoom)
             if (systemPanel != null) {
                 OutlinedButton(
                     onClick = {
@@ -221,4 +223,76 @@ private fun systemEqualizer(context: Context, sessionId: Int): Intent? {
         .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return if (intent.resolveActivity(context.packageManager) != null) intent else null
+}
+
+/** Son 3D de Symphony : interrupteur, intensité et taille de l'espace. Indépendant de l'égaliseur. */
+@Composable
+private fun Sound3dCard(vm: PlayerViewModel, on: Boolean, amount: Int, room: Int) {
+    val scheme = MaterialTheme.colorScheme
+    var live by remember(amount) { mutableFloatStateOf(amount.toFloat()) }
+    val rooms = listOf(R.string.s3d_room_near, R.string.s3d_room_room, R.string.s3d_room_hall)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(scheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.SurroundSound, contentDescription = null)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.spatial), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(stringResource(R.string.spatial_desc), fontSize = 13.sp, color = scheme.onSurfaceVariant)
+            }
+            Switch(checked = on, onCheckedChange = { vm.setFlag(Flags.SPATIAL, it) })
+        }
+        Column(Modifier.alpha(if (on) 1f else 0.45f).padding(top = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.s3d_intensity), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${live.roundToInt()}%", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+            }
+            BarSlider(
+                live, 0f..100f, centered = false, enabled = on,
+                label = stringResource(R.string.s3d_intensity),
+                modifier = Modifier.fillMaxWidth(),
+                onFinished = { vm.setEffect("spatial_amount", live.roundToInt()) },
+            ) { live = it }
+            Text(
+                stringResource(R.string.s3d_room),
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rooms.forEachIndexed { i, label ->
+                    val selected = room == i
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) scheme.onSurface else Color.Transparent)
+                            .border(BorderStroke(1.dp, scheme.outlineVariant), RoundedCornerShape(14.dp))
+                            .clickable(enabled = on) { vm.setEffect("spatial_room", i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(label),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            color = if (selected) scheme.surface else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.s3d_note),
+                fontSize = 12.sp,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
 }

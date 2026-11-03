@@ -76,8 +76,8 @@
     <string name="local_music">Local music</string>
     <string name="filter_short">Filter non-music audio</string>
     <string name="filter_short_desc">Hides clips shorter than 30 seconds</string>
-    <string name="spatial">Spatial audio</string>
-    <string name="spatial_desc">Widens stereo sound. May be unavailable on some phones</string>
+    <string name="spatial">3D sound</string>
+    <string name="spatial_desc">Places the music around you on headphones, as in a room</string>
     <string name="app_section">App</string>
     <string name="update">Update</string>
     <string name="update_check">Update</string>
@@ -597,4 +597,10 @@
     <string name="listen_minutes_label">Minutes</string>
     <string name="listen_days_label">Listening days</string>
     <string name="listen_trend">%1$d%% vs %2$s</string>
+    <string name="s3d_intensity">Intensity</string>
+    <string name="s3d_room">Space</string>
+    <string name="s3d_room_near">Close</string>
+    <string name="s3d_room_room">Room</string>
+    <string name="s3d_room_hall">Hall</string>
+    <string name="s3d_note">Made by Symphony, on any headphones. This is not Sony 360 Reality Audio.</string>
 </resources>

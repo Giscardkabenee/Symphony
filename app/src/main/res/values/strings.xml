@@ -77,8 +77,8 @@
     <string name="local_music">Musique locale</string>
     <string name="filter_short">Filtrer les sons non musicaux</string>
     <string name="filter_short_desc">Masque les extraits de moins de 30 secondes</string>
-    <string name="spatial">Audio spatial</string>
-    <string name="spatial_desc">Élargit le son stéréo. Selon le téléphone, l\'effet peut être absent</string>
+    <string name="spatial">Son 3D</string>
+    <string name="spatial_desc">Place la musique autour de toi au casque, comme dans une pièce</string>
     <string name="app_section">Application</string>
     <string name="update">Mise à jour</string>
     <string name="update_check">Mettre à jour</string>
@@ -598,4 +598,10 @@
     <string name="listen_minutes_label">Minutes</string>
     <string name="listen_days_label">Jours d\'écoute</string>
     <string name="listen_trend">%1$d %% vs %2$s</string>
+    <string name="s3d_intensity">Intensité</string>
+    <string name="s3d_room">Espace</string>
+    <string name="s3d_room_near">Proche</string>
+    <string name="s3d_room_room">Salle</string>
+    <string name="s3d_room_hall">Grande salle</string>
+    <string name="s3d_note">Fait par Symphony, sur tous les casques. Ce n\'est pas le 360 Reality Audio de Sony.</string>
 </resources>

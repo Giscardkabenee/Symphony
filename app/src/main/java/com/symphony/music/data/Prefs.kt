@@ -73,6 +73,9 @@ data class AppSettings(
     /** Strength of the bass boost and of the stereo widening, 0 to 1000. */
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
+    /** Son 3D : intensité (0 à 100) et taille de la pièce (0 proche, 1 salle, 2 grande salle). */
+    val spatialAmount: Int = 60,
+    val spatialRoom: Int = 1,
     /** First name used in the home greeting; empty for none. */
     val userName: String = "Giscard",
     val automix: Boolean = false,
@@ -128,6 +131,8 @@ class Prefs(context: Context) {
                 .let { list -> List(EqBands) { i -> (list.getOrNull(i) ?: 0).coerceIn(-12, 12) } },
             bassBoost = (p[intPreferencesKey("bass_boost")] ?: 0).coerceIn(0, 1000),
             virtualizer = (p[intPreferencesKey("virtualizer")] ?: 0).coerceIn(0, 1000),
+            spatialAmount = (p[intPreferencesKey("spatial_amount")] ?: 60).coerceIn(0, 100),
+            spatialRoom = (p[intPreferencesKey("spatial_room")] ?: 1).coerceIn(0, 2),
             userName = p[stringPreferencesKey("user_name")] ?: "Giscard",
             automix = p[booleanPreferencesKey(Flags.AUTOMIX)] ?: false,
             automixSeconds = (p[intPreferencesKey("automix_seconds")] ?: 6).coerceIn(2, 12),

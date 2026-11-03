@@ -207,6 +207,7 @@ class PlaybackService : MediaSessionService() {
                 applyEffects(it)
                 automix?.enabled = it.automix
                 HeadphoneEq.set(it.headphone, it.headphoneOn)
+                Spatial3d.set(it.spatial, it.spatialAmount, it.spatialRoom)
                 DjSession.voiceOn = it.djVoice
                 DjSession.userName = it.userName
                 automix?.fadeMs = it.automixSeconds * 1000L
@@ -274,8 +275,8 @@ class PlaybackService : MediaSessionService() {
         try {
             virtualizer?.let { wide ->
                 val slider = settings.eqEnabled && settings.virtualizer > 0
-                if (wide.strengthSupported) wide.setStrength((if (slider) settings.virtualizer else 1000).toShort())
-                wide.enabled = settings.spatial || slider
+                if (wide.strengthSupported && slider) wide.setStrength(settings.virtualizer.toShort())
+                wide.enabled = slider
             }
         } catch (e: Exception) {
             // Effect unavailable on this device.
@@ -453,6 +454,6 @@ private class SymphonyRenderers(context: android.content.Context, private val ro
         androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(ParametricEqProcessor(role)))
+            .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(ParametricEqProcessor(role), Spatial3dProcessor()))
             .build()
 }
