@@ -14,8 +14,10 @@ internal class PeakGuard(rate: Int, private val ceiling: Float = AudioSafety.CEI
             if (!frame[i].isFinite()) frame[i] = 0f
             peak = maxOf(peak, abs(frame[i]))
         }
+        if (gain == 1f && peak <= ceiling) return
         val target = if (peak > ceiling) ceiling / peak else 1f
         gain = if (target < gain) target else minOf(target, gain + (1f - gain) * release)
+        if (target == 1f && gain > 0.9995f) gain = 1f
         for (i in frame.indices) frame[i] = (frame[i] * gain).coerceIn(-ceiling, ceiling)
     }
 }

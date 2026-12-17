@@ -98,7 +98,8 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+        if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0 ||
+            (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT)) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         return inputAudioFormat
@@ -214,34 +215,30 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
         val dj = djUpdate()
         val wanted = Loudness.gain(role)
         val norm = wanted != 1f || level != 1f
-        if (!active && !dj && !norm && room == null && !float) {
-            guard.reset()
-            out.put(inputBuffer)
-        } else {
-            val input = inputBuffer.order(ByteOrder.nativeOrder())
-            val bytes = if (float) 4 else 2
-            while (input.remaining() >= channels * bytes) {
-                if (norm) {
-                    level += (wanted - level) * glide
-                    if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
-                }
-                for (ch in 0 until channels) {
-                    var v = if (float) input.getFloat() else input.getShort() / 32768f
-                    v = AudioSafety.clean(v)
-                    if (norm) v *= level
-                    if (active) v = filter(v, ch)
-                    if (dj) v = djFilter(v, ch)
-                    frameSamples[ch] = v
-                }
-                room?.process(frameSamples)
-                guard.process(frameSamples)
-                for (v in frameSamples) {
-                    if (float) out.putFloat(v)
-                    else out.putShort(AudioSafety.pcm16(v))
-                }
+        // Keep the same ceiling even as the last effect fades out.
+        val input = inputBuffer.order(ByteOrder.nativeOrder())
+        val bytes = if (float) 4 else 2
+        while (input.remaining() >= channels * bytes) {
+            if (norm) {
+                level += (wanted - level) * glide
+                if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
             }
-            while (input.hasRemaining()) out.put(input.get())
+            for (ch in 0 until channels) {
+                var v = if (float) input.getFloat() else input.getShort() / 32768f
+                v = AudioSafety.clean(v)
+                if (norm) v *= level
+                if (active) v = filter(v, ch)
+                if (dj) v = djFilter(v, ch)
+                frameSamples[ch] = v
+            }
+            room?.process(frameSamples)
+            guard.process(frameSamples)
+            for (v in frameSamples) {
+                if (float) out.putFloat(v)
+                else out.putShort(AudioSafety.pcm16(v))
+            }
         }
+        while (input.hasRemaining()) out.put(input.get())
         out.flip()
     }
 

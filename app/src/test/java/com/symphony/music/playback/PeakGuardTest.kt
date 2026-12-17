@@ -1,7 +1,7 @@
 package com.symphony.music.playback
 import kotlin.math.abs
 class PeakGuardTest {
-    @org.junit.Test fun verify() {
+    @org.junit.Test fun linkedGainInvalidInputAndReset() {
         for (rate in listOf(44100,48000,96000,192000)) {
             val guard = PeakGuard(rate)
             val frame = floatArrayOf(0.2f,-0.1f)
