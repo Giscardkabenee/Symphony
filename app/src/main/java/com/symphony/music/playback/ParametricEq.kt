@@ -52,13 +52,10 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
     private var level = 1f
     private var glide = 0.0003f
 
-    private fun normalize(sample: Float): Float {
-        var v = sample * level
-        // Above full scale only when the song was raised: rounded off rather than clipped.
-        val a = kotlin.math.abs(v)
-        if (level > 1f && a > 0.85f) v = kotlin.math.sign(v) * (0.85f + 0.15f * kotlin.math.tanh((a - 0.85f) / 0.15f))
-        return v
-    }
+    private var spatial: Spatial3dProcessor? = null
+    private var bypass = false
+    private var guard = PeakGuard(48000)
+    private var frameSamples = FloatArray(0)
 
     /** Picks up the DJ cut-offs; true when at least one filter is on. */
     private fun djUpdate(): Boolean {
@@ -97,20 +94,29 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
             djState[s + 3] = djState[s + 2]; djState[s + 2] = y
             x = y
         }
-        return x.toFloat().coerceIn(-1f, 1f)
+        return x.toFloat()
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        return inputAudioFormat
+    }
+
+    // Media3 can queue the old format until flush commits a pending configuration.
+    private fun configure() {
         channels = inputAudioFormat.channelCount
         rate = inputAudioFormat.sampleRate
+        guard = PeakGuard(rate)
+        frameSamples = FloatArray(channels)
         float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         // About a tenth of a second to reach a new level.
         glide = (1.0 / (rate * 0.1)).toFloat()
+        spatial = if (channels == 2) Spatial3dProcessor(rate) else null
+        djLow = 0f
+        djHigh = 0f
         seen = -1
-        return inputAudioFormat
     }
 
     private fun rebuild() {
@@ -118,8 +124,12 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
         val profile = HeadphoneEq.profile
         active = HeadphoneEq.enabled && profile != null && profile.filters.isNotEmpty()
         if (!active || profile == null) return
-        gain = 10.0.pow(profile.preamp / 20).toFloat()
-        val list = profile.filters.filter { it.frequency > 0 && it.frequency < rate / 2.0 && it.q > 0 }
+        gain = 10.0.pow((if (profile.preamp.isFinite()) profile.preamp.coerceIn(-60.0, 12.0) else 0.0) / 20).toFloat()
+        val list = profile.filters.filter { it.frequency > 0 && it.frequency < rate / 2.0 && it.q.isFinite() && it.q in 0.05..50.0 && it.gain.isFinite() && it.gain in -30.0..30.0 }.take(32)
+        if (list.isEmpty()) {
+            active = false
+            return
+        }
         coef = DoubleArray(list.size * 5)
         state = DoubleArray(list.size * channels * 4)
         list.forEachIndexed { i, f ->
@@ -147,6 +157,28 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
             coef[i * 5] = b0 / a0; coef[i * 5 + 1] = b1 / a0; coef[i * 5 + 2] = b2 / a0
             coef[i * 5 + 3] = a1 / a0; coef[i * 5 + 4] = a2 / a0
         }
+        reserveHeadroom(list.map { it.frequency.toDouble() })
+    }
+
+    // Conservative headroom estimated from the cascade response on a cubic grid.
+    private fun reserveHeadroom(centres: List<Double>) {
+        var peak = 1.0
+        for (i in 0..(512 + centres.size)) {
+            // Also evaluate narrow filters that may fall between grid points.
+            val w = if (i <= 512) PI * (i / 512.0).pow(3.0) else 2 * PI * centres[i - 513] / rate
+            val c1 = cos(w); val s1 = sin(w)
+            val c2 = cos(2 * w); val s2 = sin(2 * w)
+            var magnitude = 1.0
+            for (k in coef.indices step 5) {
+                val nr = coef[k] + coef[k+1]*c1 + coef[k+2]*c2
+                val ni = coef[k+1]*s1 + coef[k+2]*s2
+                val dr = 1 + coef[k+3]*c1 + coef[k+4]*c2
+                val di = coef[k+3]*s1 + coef[k+4]*s2
+                magnitude *= sqrt((nr*nr + ni*ni) / (dr*dr + di*di).coerceAtLeast(1e-30))
+            }
+            peak = maxOf(peak, magnitude)
+        }
+        gain = minOf(gain, (AudioSafety.CEILING / peak).toFloat())
     }
 
     private fun filter(sample: Float, channel: Int): Float {
@@ -160,63 +192,76 @@ class ParametricEqProcessor(private val role: Int = 0) : BaseAudioProcessor() {
             state[s + 3] = state[s + 2]; state[s + 2] = y
             x = y
         }
-        return x.toFloat().coerceIn(-1f, 1f)
+        return x.toFloat()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
+        val out = replaceOutputBuffer(size)
+        val direct = PlaybackInfo.bitPerfect.value
+        if (direct != bypass) {
+            bypass = direct
+            clearHistory()
+        }
+        if (direct) {
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
+        val room = spatial?.takeIf { it.beginBlock() }
         if (seen != HeadphoneEq.version.get()) rebuild()
         val dj = djUpdate()
         val wanted = Loudness.gain(role)
         val norm = wanted != 1f || level != 1f
-        val out = replaceOutputBuffer(size)
-        if (!active && !dj && !norm) {
+        if (!active && !dj && !norm && room == null && !float) {
+            guard.reset()
             out.put(inputBuffer)
-        } else if (float) {
-            val input = inputBuffer.order(ByteOrder.nativeOrder())
-            var ch = 0
-            while (input.remaining() >= 4) {
-                var v = input.getFloat()
-                if (norm) {
-                    if (ch == 0) {
-                        level += (wanted - level) * glide
-                        if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
-                    }
-                    v = normalize(v)
-                }
-                if (active) v = filter(v, ch)
-                if (dj) v = djFilter(v, ch)
-                out.putFloat(v)
-                ch = (ch + 1) % channels
-            }
         } else {
             val input = inputBuffer.order(ByteOrder.nativeOrder())
-            var ch = 0
-            while (input.remaining() >= 2) {
-                var v = input.getShort() / 32768f
+            val bytes = if (float) 4 else 2
+            while (input.remaining() >= channels * bytes) {
                 if (norm) {
-                    if (ch == 0) {
-                        level += (wanted - level) * glide
-                        if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
-                    }
-                    v = normalize(v)
+                    level += (wanted - level) * glide
+                    if (kotlin.math.abs(wanted - level) < 0.0005f) level = wanted
                 }
-                if (active) v = filter(v, ch)
-                if (dj) v = djFilter(v, ch)
-                out.putShort((v * 32767f).toInt().toShort())
-                ch = (ch + 1) % channels
+                for (ch in 0 until channels) {
+                    var v = if (float) input.getFloat() else input.getShort() / 32768f
+                    v = AudioSafety.clean(v)
+                    if (norm) v *= level
+                    if (active) v = filter(v, ch)
+                    if (dj) v = djFilter(v, ch)
+                    frameSamples[ch] = v
+                }
+                room?.process(frameSamples)
+                guard.process(frameSamples)
+                for (v in frameSamples) {
+                    if (float) out.putFloat(v)
+                    else out.putShort(AudioSafety.pcm16(v))
+                }
             }
+            while (input.hasRemaining()) out.put(input.get())
         }
         out.flip()
     }
 
     override fun onFlush() {
+        if (inputAudioFormat.sampleRate > 0 && (seen == -1 || rate != inputAudioFormat.sampleRate ||
+            channels != inputAudioFormat.channelCount || float != (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT))) configure()
+        clearHistory()
+    }
+
+    private fun clearHistory() {
+        spatial?.clear()
+        guard.reset()
+        level = Loudness.gain(role)
         java.util.Arrays.fill(state, 0.0)
         java.util.Arrays.fill(djState, 0.0)
     }
 
     override fun onReset() {
+        guard.reset()
+        spatial = null
         coef = DoubleArray(0)
         state = DoubleArray(0)
         seen = -1

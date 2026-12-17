@@ -18,11 +18,20 @@ import kotlin.math.pow
 
 /**
  * Volume normalization: every song comes out at about the same loudness. The song's ReplayGain tag
- * is used when the file has one; otherwise 30 seconds of it are measured once, on the phone, and
+ * is used when the file has one; otherwise several excerpts are measured once, on the phone, and
  * the result is kept. The gain itself is applied by the audio processor of each player.
  */
 object Loudness {
-    @Volatile var enabled = false
+    @Volatile private var enabled = false
+
+    fun setEnabled(value: Boolean, context: Context, player: ExoPlayer, scope: CoroutineScope) {
+        if (enabled == value) return
+        enabled = value
+        if (!value) return
+        select(context.applicationContext, 0, player.currentMediaItem, scope)
+        val next = player.nextMediaItemIndex
+        if (next != C.INDEX_UNSET) prepare(context.applicationContext, player.getMediaItemAt(next), scope)
+    }
 
     /** Linear gain wanted on each player (0 = main, 1 = AutoMix's second player). */
     @Volatile private var gains = floatArrayOf(1f, 1f)
@@ -34,12 +43,13 @@ object Loudness {
     private val tagged = ConcurrentHashMap<String, Float>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private var loaded = false
+    private val analysis = Dispatchers.IO.limitedParallelism(1)
 
     private const val TARGET_DB = -14f
 
     fun gain(role: Int): Float = if (enabled) gains[role] else 1f
 
-    private fun file(context: Context) = File(context.filesDir, "loudness.tsv")
+    private fun file(context: Context) = File(context.filesDir, "loudness-v2.tsv")
 
     /** Lets [player] keep its gain in step with the song it carries. */
     fun follow(context: Context, player: ExoPlayer, role: Int, scope: CoroutineScope) {
@@ -56,7 +66,7 @@ object Loudness {
 
             override fun onTracksChanged(tracks: Tracks) {
                 val id = player.currentMediaItem?.mediaId ?: return
-                val db = replayGain(tracks) ?: return
+                val db = replayGain(tracks)?.takeIf { it.isFinite() } ?: return
                 tagged[id] = db
                 if (playing[role] == id) apply(role, id)
             }
@@ -66,7 +76,10 @@ object Loudness {
     private fun select(context: Context, role: Int, item: MediaItem?, scope: CoroutineScope) {
         val id = item?.mediaId
         playing[role] = id
-        if (id == null) return
+        if (id == null) {
+            val next = gains.copyOf(); next[role] = 1f; gains = next
+            return
+        }
         apply(role, id)
         prepare(context, item, scope)
     }
@@ -81,18 +94,23 @@ object Loudness {
     }
 
     private fun prepare(context: Context, item: MediaItem, scope: CoroutineScope) {
+        if (!enabled) return
         val id = item.mediaId
         val uri: Uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return
         // Radio streams cannot be measured ahead.
         if ((id.toLongOrNull() ?: -1L) < 0) return
         scope.launch {
+            if (tagged.containsKey(id)) return@launch
             withContext(Dispatchers.IO) { load(context) }
-            if (measured.containsKey(id) || !pending.add(id)) return@launch
-            val db = withContext(Dispatchers.Default) { measure(context, uri) }
-            pending.remove(id)
+            if (measured.containsKey(id)) {
+                for (r in 0..1) if (playing[r] == id) apply(r, id)
+                return@launch
+            }
+            if (!pending.add(id)) return@launch
+            val db = try { withContext(analysis) { if (!enabled || tagged.containsKey(id)) null else measure(context, uri) } } finally { pending.remove(id) }
             if (db != null) {
                 measured[id] = db
-                withContext(Dispatchers.IO) { save(context) }
+                withContext(Dispatchers.IO) { save(context, id, db) }
             }
             for (role in 0..1) if (playing[role] == id) apply(role, id)
         }
@@ -105,33 +123,43 @@ object Loudness {
         runCatching {
             file(context).takeIf { it.exists() }?.readLines()?.forEach { line ->
                 val p = line.split('\t')
-                if (p.size == 2) p[1].toFloatOrNull()?.let { measured[p[0]] = it }
+                if (p.size == 2) p[1].toFloatOrNull()?.takeIf { it.isFinite() }?.let { measured[p[0]] = it }
             }
         }
     }
 
     @Synchronized
-    private fun save(context: Context) {
-        runCatching { file(context).writeText(measured.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+    private fun save(context: Context, id: String, db: Float) {
+        // Only new measurements reach this point. Avoid rewriting the library per track.
+        runCatching { file(context).appendText("$id\t$db\n") }
     }
 
-    /** 30 seconds from about a third into the song; quiet windows are left out. */
+    /** Sampled gated RMS estimate, not BS.1770 integrated LUFS. */
     private fun measure(context: Context, uri: Uri): Float? = try {
-        val powers = ArrayList<Double>(700)
-        // The length is unknown here: start 45 s in, which lands past most intros.
-        SilenceScanner.decodeLevels(context, uri, 45_000, 75_000, 50) { _, _, rms ->
-            if (rms > 0.003f) powers += rms.toDouble() * rms
-            powers.size < 700
-        }
-        if (powers.size < 60) {
-            // Short song: measure from the start instead.
-            powers.clear()
-            SilenceScanner.decodeLevels(context, uri, 0, 30_000, 50) { _, _, rms ->
-                if (rms > 0.003f) powers += rms.toDouble() * rms
-                powers.size < 700
+        val powers = DoubleArray(900)
+        var count = 0
+        var sum = 0.0
+        for (start in listOf(0L, 30_000L, 60_000L)) {
+            SilenceScanner.decodeLevels(context, uri, start, start + 15_000L, 50) { _, _, rms ->
+                if (rms.isFinite() && rms > 0.003f && count < powers.size) {
+                    powers[count] = rms.toDouble() * rms
+                    sum += powers[count++]
+                }
+                enabled && count < powers.size
             }
         }
-        if (powers.size < 40) null else (10 * log10(powers.average().coerceAtLeast(1e-9))).toFloat()
+        if (!enabled || count < 20) null else {
+            val gate = sum / count * 0.1
+            var included = 0
+            sum = 0.0
+            for (i in 0 until count) {
+                if (powers[i] >= gate) {
+                    sum += powers[i]
+                    included++
+                }
+            }
+            (10 * log10(sum / included)).toFloat()
+        }
     } catch (e: Exception) {
         null
     }
