@@ -114,6 +114,7 @@ class PlaybackService : MediaSessionService() {
             ) {
                 PlaybackInfo.sampleRate.value = format.sampleRate
                 applyBitPerfect(format.sampleRate, format.pcmEncoding)
+                syncEffects()
                 PlaybackInfo.input.value = PlaybackInfo.Input(
                     mime = format.sampleMimeType,
                     sampleRate = format.sampleRate,
@@ -198,13 +199,11 @@ class PlaybackService : MediaSessionService() {
         })
         scope.launch {
             Prefs(this@PlaybackService).flow.collect {
-                player.skipSilenceEnabled = it.skipSilence
+                currentSettings = it
                 stopOnClose = it.stopOnClose
                 preferUsb = it.usbDac
                 wantBitPerfect = it.bitPerfect
-                Loudness.enabled = it.normalize
                 applyOutputDevice()
-                applyEffects(it)
                 automix?.enabled = it.automix
                 HeadphoneEq.set(it.headphone, it.headphoneOn)
                 Spatial3d.set(it.spatial, it.spatialAmount, it.spatialRoom)
@@ -244,8 +243,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Equalizer, bass boost and stereo widening, re-applied only when one of them changed. */
-    private fun applyEffects(settings: AppSettings) {
-        val wanted = listOf(if (settings.eqEnabled) 1 else 0, if (settings.spatial) 1 else 0, settings.bassBoost, settings.virtualizer) + settings.eqLevels
+    private var currentSettings: AppSettings? = null
+
+    private fun syncEffects() {
+        val settings = currentSettings ?: return
+        val direct = PlaybackInfo.bitPerfect.value
+        exo?.let { Loudness.setEnabled(settings.normalize && !direct, this, it, scope) }
+        exo?.skipSilenceEnabled = settings.skipSilence && !direct
+        applyEffects(settings, direct)
+    }
+
+    private fun applyEffects(settings: AppSettings, direct: Boolean) {
+        val wanted = listOf(if (direct) 1 else 0, if (settings.eqEnabled) 1 else 0, if (settings.spatial) 1 else 0, settings.bassBoost, settings.virtualizer) + settings.eqLevels
         if (wanted == appliedEffects) return
         appliedEffects = wanted
         try {
@@ -259,7 +268,7 @@ class PlaybackService : MediaSessionService() {
                     val level = (settings.eqLevels.getOrElse(nearest) { 0 } * 100).coerceIn(range[0].toInt(), range[1].toInt())
                     eq.setBandLevel(band.toShort(), level.toShort())
                 }
-                eq.enabled = settings.eqEnabled
+                eq.enabled = !direct && settings.eqEnabled
             }
         } catch (e: Exception) {
             // Equalizer unavailable on this device.
@@ -267,14 +276,14 @@ class PlaybackService : MediaSessionService() {
         try {
             bassBoost?.let { bass ->
                 if (bass.strengthSupported) bass.setStrength(settings.bassBoost.toShort())
-                bass.enabled = settings.eqEnabled && settings.bassBoost > 0
+                bass.enabled = !direct && settings.eqEnabled && settings.bassBoost > 0
             }
         } catch (e: Exception) {
             // Effect unavailable on this device.
         }
         try {
             virtualizer?.let { wide ->
-                val slider = settings.eqEnabled && settings.virtualizer > 0
+                val slider = !direct && !settings.spatial && settings.eqEnabled && settings.virtualizer > 0
                 if (wide.strengthSupported && slider) wide.setStrength(settings.virtualizer.toShort())
                 wide.enabled = slider
             }
@@ -323,6 +332,7 @@ class PlaybackService : MediaSessionService() {
     /** Sends sound to a connected USB DAC or USB headset when the user asked for it. */
     private fun applyOutputDevice() {
         applyBitPerfect()
+        syncEffects()
         val player = exo ?: return
         val manager = getSystemService(AUDIO_SERVICE) as AudioManager
         val usb = if (preferUsb || wantBitPerfect) {
@@ -357,6 +367,7 @@ class PlaybackService : MediaSessionService() {
         scope.cancel()
         (getSystemService(AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(deviceCallback)
         exo = null
+        PlaybackInfo.bitPerfect.value = false
         automix?.stop()
         automix = null
         djVoice?.release()
@@ -392,11 +403,11 @@ class PlaybackService : MediaSessionService() {
     /** Items sent by the app carry only an id: the playable address is rebuilt here. */
     private inner class SessionCallback : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            val builder = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            if (controller.isTrusted || controller.uid == applicationInfo.uid) builder
                 .add(androidx.media3.session.SessionCommand(CMD_FAVORITE, android.os.Bundle.EMPTY))
                 .add(androidx.media3.session.SessionCommand(CMD_SHUFFLE, android.os.Bundle.EMPTY))
-                .build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(builder.build()).build()
         }
 
         override fun onCustomCommand(
@@ -405,6 +416,10 @@ class PlaybackService : MediaSessionService() {
             customCommand: androidx.media3.session.SessionCommand,
             args: android.os.Bundle,
         ): ListenableFuture<androidx.media3.session.SessionResult> {
+            if (!controller.isTrusted && controller.uid != applicationInfo.uid) {
+                return Futures.immediateFuture(androidx.media3.session.SessionResult(
+                    androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
+            }
             val player = session.player
             when (customCommand.customAction) {
                 CMD_SHUFFLE -> player.shuffleModeEnabled = !player.shuffleModeEnabled
@@ -426,9 +441,12 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
-            val resolved = mediaItems.map { item ->
+            val local = controller.uid == applicationInfo.uid
+            val resolved = mediaItems.mapNotNull { item ->
                 val id = item.mediaId.toLongOrNull()
                 when {
+                    // External controllers must not turn the service into a file or network proxy.
+                    !local && (id == null || id < 0) -> null
                     // Radio streams carry their own address.
                     id == null || id < 0 -> item.buildUpon().setUri(item.requestMetadata.mediaUri).build()
                     else -> item.buildUpon()
@@ -454,6 +472,6 @@ private class SymphonyRenderers(context: android.content.Context, private val ro
         androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(ParametricEqProcessor(role), Spatial3dProcessor()))
+            .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(ParametricEqProcessor(role)))
             .build()
 }

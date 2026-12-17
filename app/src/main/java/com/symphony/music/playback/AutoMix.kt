@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,6 +51,8 @@ class AutoMix(
             while (isActive) {
                 try {
                     tick()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     fading = false
                     main.volume = 1f
@@ -78,7 +81,7 @@ class AutoMix(
     private val crossMs get() = if (DjSession.active) 10_000L else fadeMs
 
     private suspend fun tick() {
-        if (!(enabled || DjSession.active) || fading || !main.isPlaying) return
+        if (PlaybackInfo.bitPerfect.value || !(enabled || DjSession.active) || fading || !main.isPlaying) return
         if (SleepTimer.endOfTrack.value || SleepTimer.endsAt.value > 0L) return
         if (main.repeatMode == Player.REPEAT_MODE_ONE) return
         val next = main.nextMediaItemIndex
@@ -114,44 +117,61 @@ class AutoMix(
         val dj = DjSession.active
         var handed = false
         try {
-            val fade = remainingMs.coerceIn(1500L, crossMs)
+            val started = android.os.SystemClock.elapsedRealtime()
             fader.volume = 0f
             fader.setMediaItem(item, introMs)
             fader.prepare()
             fader.play()
             withTimeoutOrNull(3000) { while (!fader.isPlaying) delay(20) } ?: return
-            // Equal-power curves: the sum sounds steady through the cross.
-            val steps = (fade / 40).toInt().coerceAtLeast(10)
+            val fade = (remainingMs - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtMost(crossMs)
+            if (fade < 100L) return
+            val steps = (fade / 20).toInt().coerceAtLeast(10)
+            val fadeStart = android.os.SystemClock.elapsedRealtime()
             for (i in 1..steps) {
-                if (!main.playWhenReady || main.currentMediaItemIndex != fromIndex && main.currentMediaItemIndex != nextIndex) return
+                if (PlaybackInfo.bitPerfect.value || !main.playWhenReady || !fader.isPlaying ||
+                    main.currentMediaItemIndex != fromIndex || main.nextMediaItemIndex != nextIndex ||
+                    main.getMediaItemAt(nextIndex).mediaId != item.mediaId) return
                 val x = i / steps.toFloat()
+                val outgoing: Float
+                val incomingGain: Float
                 if (dj) {
                     // DJ transition: the outgoing song loses its treble and fades late, the incoming
                     // one arrives without bass, then the basses swap halfway.
-                    main.volume = if (x < 0.55f) 1f else cos((x - 0.55f) / 0.45f * PI / 2).toFloat()
-                    fader.volume = sin(minOf(1f, x / 0.45f) * PI / 2).toFloat()
+                    outgoing = if (x < 0.55f) 1f else cos((x - 0.55f) / 0.45f * PI / 2).toFloat()
+                    incomingGain = sin(minOf(1f, x / 0.45f) * PI / 2).toFloat()
                     DjFx.highCutMain = (20_000.0 * Math.pow(250.0 / 20_000.0, x.toDouble())).toFloat()
                     DjFx.lowCutFader = if (x < 0.5f) 400f else (400.0 * Math.pow(20.0 / 400.0, ((x - 0.5f) / 0.5f).toDouble())).toFloat()
                 } else {
-                    main.volume = cos(x * PI / 2).toFloat()
-                    fader.volume = sin(x * PI / 2).toFloat()
+                    outgoing = cos(x * PI / 2).toFloat()
+                    incomingGain = sin(x * PI / 2).toFloat()
                 }
-                delay(40)
+                // Keep the sum of gains <= 1, including correlated tracks.
+                val sum = maxOf(1f, outgoing + incomingGain)
+                main.volume = outgoing / sum
+                fader.volume = incomingGain / sum
+                if (i < steps) delay(fadeStart + fade * i / steps - android.os.SystemClock.elapsedRealtime())
             }
             // Hand over: the main player jumps to the incoming song where the second player is.
             main.volume = 0f
             DjFx.highCutMain = 0f
-            main.seekTo(nextIndex, fader.currentPosition + 250)
-            handed = true
-            withTimeoutOrNull(3000) { while (!(main.isPlaying && main.playbackState == Player.STATE_READY)) delay(15) }
+            main.seekTo(nextIndex, fader.currentPosition)
+            withTimeoutOrNull(3000) {
+                while (!(main.isPlaying && main.playbackState == Player.STATE_READY)) {
+                    if (!main.playWhenReady || PlaybackInfo.bitPerfect.value) return@withTimeoutOrNull false
+                    delay(15)
+                }
+                true
+            }?.takeIf { it } ?: return
             for (i in 1..6) {
-                main.volume = i / 6f
+                if (!main.playWhenReady || main.currentMediaItemIndex != nextIndex || PlaybackInfo.bitPerfect.value) return
                 fader.volume = 1f - i / 6f
+                main.volume = i / 6f
                 delay(25)
             }
+            handed = true
         } finally {
-            main.volume = 1f
             fader.stop()
+            main.volume = 1f
             fader.clearMediaItems()
             DjFx.reset()
             fading = false
